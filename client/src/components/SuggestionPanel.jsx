@@ -34,7 +34,7 @@ const SuggestionPanel = ({
                     <div className="flex items-center gap-2 flex-wrap">
                         <h2 className="text-[13px] font-semibold tracking-tight">Suggested answer</h2>
                         {suggestions && ragContext && (
-                            ragContext.webSources?.length ? <span className="eyebrow">Web · {ragContext.webSources.length} sources</span> : isGrounded ? (
+                            ragContext.webSources?.length ? <span className="eyebrow">Web · {ragContext.webSources.length} {ragContext.webSources.length===1?'source':'sources'}</span> : isGrounded ? (
                                 <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-emerald-500 flex items-center gap-1">
                                     <BookOpen size={11} />
                                     Grounded in {sources.length} {sources.length === 1 ? 'passage' : 'passages'}
@@ -54,7 +54,7 @@ const SuggestionPanel = ({
                         )}
                     </div>
                     <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                        {ragContext?.webSources?.length?'Google Search · Links below':documentsCount > 0
+                        {ragContext?.webSources?.length?(ragContext.searchEngine||'Web')+' · Links below':documentsCount > 0
                             ? `${documentsCount} indexed · ${ragContext?.provider||"Check the sources below"}`
                             : 'Add notes to get answers with sources'}
                     </span>

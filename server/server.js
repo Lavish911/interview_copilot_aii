@@ -283,7 +283,7 @@ app.get('/health', (req, res) => {
     const health = aiEngine.getProviderHealth();
     res.json({
         status: 'ok',
-        studioVersion: 6,
+        studioVersion: 7,
         uptime: Math.floor(process.uptime()),
         providers: {
             openai: {
@@ -606,7 +606,7 @@ io.on('connection', (socket) => {
                 session.webTopic={topic:plan.topic,company:plan.company};
                 rememberTurn(session,cleanedQuestion,text);
                 socket.emit('rag:contextUsed',{grounded:true,status:'WEB',sources:[],webSources:sources,
-                    searchSuggestions:suggestions,provider:'gemini',model,checkedAt:Date.now()});
+                    searchEngine:found.engine,searchSuggestions:suggestions,provider:'gemini',model,checkedAt:Date.now()});
                 socket.emit('answer',text);
                 return;
             }

@@ -1,4 +1,4 @@
-import {webPlan,webPrompt,webEvidence,wantsExperience} from '../server/web.js';
+import {referencePage,webPlan,webPrompt,webEvidence,wantsExperience} from '../server/web.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { correctSpeech } from '../client/src/lib/dictation.js';
@@ -283,7 +283,7 @@ test('web tool uses search and does not pass an ungrounded completion off as res
         }};
     }
     const engine=new AIEngine({GoogleGenAIClass:Fake,geminiKeys:['AIza'+'b'.repeat(35)]});
-    const plan=webPlan('Tell me about Infosys');
+    const plan=webPlan('What is the latest Node.js version?');
     assert.equal(await engine.searchPublic(plan),null);
     grounded=true;
     assert.equal((await engine.searchPublic(plan)).text,'A fact');
@@ -291,5 +291,24 @@ test('web tool uses search and does not pass an ungrounded completion off as res
     const controller=new AbortController();
     controller.abort();
     assert.equal(await engine.searchPublic(plan,{},controller.signal),null);
-    assert.equal(calls.length,3);
+    assert.equal(calls.length,4);
+});
+
+test('company fallback is restricted to a fixed reference host and stable questions',async()=>{
+    const calls=[];
+    const request=async url=>{
+        calls.push(url);
+        return {ok:true,json:async()=>({type:'standard',title:'Test Company',extract:'Test Company is a software business building tools that help people organize work.'})};
+    };
+    const state={settings:{company:'Test Company'}};
+    const plan=webPlan('What do you know about us?',state);
+    const page=await referencePage(plan,null,request);
+    assert.equal(page.url,'https://en.wikipedia.org/wiki/Test_Company');
+    assert.match(calls[0],/^https:\/\/en\.wikipedia\.org\/api\/rest_v1\/page\/summary\/Test_Company$/);
+    assert.equal(await referencePage(webPlan('Who is our CEO?',state),null,request),null);
+    assert.equal(await referencePage({...plan,company:'//fake.example'},null,request),null);
+    assert.equal(calls.length,1);
+    const follow=webPlan('What about their main products?',{webTopic:plan});
+    assert.equal(follow.topic,'Test Company');
+    assert.equal(webPlan('Make that shorter',{webTopic:plan},'always'),null);
 });

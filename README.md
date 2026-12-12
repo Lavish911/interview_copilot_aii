@@ -58,7 +58,7 @@ Set **Company** in the interview settings. Try “What do you know about this co
 
 **Web search** starts on **Auto** for company and current questions. **All public questions** allows lookup for general topics too. Use **Off** for private practice. The search request includes the public question, its topic or company, the date and language and length preferences. It excludes uploaded files, screenshots, the style sample and private chat history. Filters are best effort, so keep confidential information out of search questions.
 
-Google Search through Gemini requires a supported model and quota. Usage can be billable under your provider plan. No separate search key is required. Links from the provider appear with the answer, in Review and in exports. If no usable web source comes back, the app keeps your question available for retry. Regular questions can still use streaming answers. **Go deeper**, **Make that shorter** and **Ask me a follow-up** adapt the conversation.
+Google Search through Gemini requires a supported model and quota. Usage can be billable under your provider plan. No separate search key is required. If Google returns no links for a general company overview, the server may look up the public company name on Wikipedia and label the resulting source. Time-sensitive questions skip this fallback. Links from the provider appear with the answer, in Review and in exports. If no usable web source comes back, the app keeps your question available for retry. Regular questions can still use streaming answers. **Go deeper**, **Make that shorter** and **Ask me a follow-up** adapt the conversation.
 
 ## Run locally
 
