@@ -283,7 +283,7 @@ app.get('/health', (req, res) => {
     const health = aiEngine.getProviderHealth();
     res.json({
         status: 'ok',
-        studioVersion: 8,
+        studioVersion: 9,
         uptime: Math.floor(process.uptime()),
         providers: {
             openai: {

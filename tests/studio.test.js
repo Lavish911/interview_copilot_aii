@@ -325,3 +325,15 @@ test('primary release lookup excludes previews, respects LTS and never fetches u
     assert.equal(await releasePage('latest custom package version?',null,request),null);
     assert.equal(calls.length,3);
 });
+
+test('company lookup includes relevant article sections beyond the summary',async()=>{
+    const request=async url=>{
+        if(url.includes('api/rest_v1/'))return {ok:true,json:async()=>({title:'Maple',type:'standard',extract:'Maple is a technology company making software for booking appointments.'})};
+        const params=new URL(url).searchParams;
+        if(params.has('exchars')) return {ok:true,json:async()=>({error:{code:'badinteger'}})};
+        return {ok:true,json:async()=>({query:{pages:[{extract:'== History ==\n'+'History. '.repeat(1500)+'\n== Products and services ==\nThe company offers OrchidDesk for small clinics.'}]}})};
+    };
+    const page=await referencePage({reference:true,company:'Maple'},null,request);
+    assert.match(page.excerpt,/OrchidDesk/);
+    assert.doesNotMatch(page.excerpt,/History/);
+});
