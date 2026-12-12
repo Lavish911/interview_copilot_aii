@@ -86,7 +86,7 @@ export async function tabAudio(socket, partial, commit, fail, signal) {
         if (closed) return stop;
         const source = ctx.createMediaStreamSource(stream);
         node = new AudioWorkletNode(ctx, 'voice-frames');
-        let queued = 0, chain = Promise.resolve();
+        let queued = 0, lastRequest = 0, misses = 0, chain = Promise.resolve();
         const segment = createSegmenter(buffer => {
             if (closed) return;
             if (++queued > 4) return fail('Transcription fell behind. Start sharing again.');
@@ -94,9 +94,18 @@ export async function tabAudio(socket, partial, commit, fail, signal) {
                 if (closed) return;
                 if (!socket.connected) throw new Error('Connection lost. Share your tab again after reconnecting.');
                 partial('Transcribing tab audio…');
-                const reply = await socket.timeout(21000).emitWithAck('transcribeAudio', buffer);
+                const delay = lastRequest + 1500 - Date.now();
+                if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay));
+                if (closed || !socket.connected) return;
+                lastRequest = Date.now();
+                const reply = await socket.timeout(22000).emitWithAck('transcribeAudio', buffer);
                 if (closed) return;
+                if (reply.missedClip && ++misses === 1) {
+                    partial(reply.error + ' Still listening…');
+                    return;
+                }
                 if (reply.error) throw new Error(reply.error);
+                misses = 0;
                 partial('');
                 if (reply.text) commit(reply.text);
             }).catch(e => { if (!closed) fail(e.message); }).finally(() => queued--);

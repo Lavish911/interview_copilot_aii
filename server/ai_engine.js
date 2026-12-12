@@ -48,6 +48,7 @@ export function normalizeSpeechQuery(rawText = "") {
     if (!rawText || typeof rawText !== "string") return "";
     let text = rawText.trim();
     if (!text) return "";
+    if (/\r|\n|```/.test(text)) return text; // Preserve pasted code and multiline questions.
     text = text.replace(/^(?:(?:um+|uh+|hmm+|er+|ah+|oh+|like|you know|i mean|so yeah|okay so|alright so|well|so)[,\s]+)+/i, "").trim();
     for (const [pattern, replacement] of SPEECH_PHRASE_CORRECTIONS) {
         text = text.replace(pattern, replacement);
@@ -429,6 +430,10 @@ export class AIEngine {
         let lastError = null;
         let lastClassification = null;
 
+        // Prefer the smaller model only for short dictation clips. Keep answer routing independent.
+        const models = options.transcription
+            ? [...this.fallbackModels].sort((a,b) => Number(b === 'gemini-2.5-flash-lite') - Number(a === 'gemini-2.5-flash-lite'))
+            : this.fallbackModels;
         const consumeStream = async (iterable, attemptAbortController) => {
             let fullText = "";
             let isFirst = true;
@@ -462,7 +467,7 @@ export class AIEngine {
 
             let failedAllModelsForKey = true;
 
-            for (const modelName of this.fallbackModels) {
+            for (const modelName of models) {
                 if (options.signal?.aborted) throw new Error("Request cancelled");
                 const startTime = Date.now();
                 try {
@@ -853,7 +858,7 @@ export class AIEngine {
                     if (image) promptParts.push({ inlineData: { data: image.split(',')[1] || image, mimeType: "image/jpeg" } });
                     promptParts.push(
                         (cleanedTranscript || transcript)
-                            ? `\nINTERVIEW QUESTION (from live mic speech): "${cleanedTranscript || transcript}"`
+                            ? `\nINTERVIEW QUESTION: "${cleanedTranscript || transcript}"`
                             : `\nINTERVIEW QUESTION: Walk through the visual code or diagram on screen naturally in first person.`
                     );
                 }

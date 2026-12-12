@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { rememberTurn, retrievalQuery, contextPrompt, audioPart, practiceFallback, resumeFallback } from '../server/studio.js';
 import { createSegmenter, microphone } from '../client/src/lib/capture.js';
-import { AIEngine } from '../server/ai_engine.js';
+import { AIEngine, normalizeSpeechQuery } from '../server/ai_engine.js';
 
 test('short follow-ups use recent context, unrelated queries stay separate', () => {
     const state = {context: [], settings: {language:'Hindi'}};
@@ -76,4 +76,20 @@ test('manual mic stop returns pending words without auto-sending or accepting la
     assert.equal(close(),'How does React work');
     rec.onresult(event);
     assert.deepEqual(sent,[]);
+});
+
+test('dictation tries Flash Lite first without changing general answer routing', async () => {
+    const calls = [];
+    class FakeProvider {
+        models = {generateContent: async ({model}) => {calls.push(model); return {text:'hello'};}};
+    }
+    const engine = new AIEngine({GoogleGenAIClass: FakeProvider, geminiKeys:['AIza'+'a'.repeat(35)]});
+    await engine.cascadeGemini(['dictate'], {transcription:true});
+    await engine.cascadeGemini(['answer']);
+    assert.deepEqual(calls,['gemini-2.5-flash-lite','gemini-2.5-flash']);
+});
+
+test('code review preserves newlines, indentation and repeated words', () => {
+    const code = "Review this:\n  const cash = 'data data';\n  console.log(cash);";
+    assert.equal(normalizeSpeechQuery(code), code);
 });
