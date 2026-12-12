@@ -1,3 +1,4 @@
+import { webPlan, wantsExperience } from './web.js';
 import { clearTurns, debriefInput, debriefPrompt, parseDebrief, resumeTerms, audioPart, rememberTurn, retrievalQuery, resumeFallback, practiceFallback } from './studio.js';
 import express from 'express';
 import { createServer } from 'http';
@@ -282,7 +283,7 @@ app.get('/health', (req, res) => {
     const health = aiEngine.getProviderHealth();
     res.json({
         status: 'ok',
-        studioVersion: 5,
+        studioVersion: 6,
         uptime: Math.floor(process.uptime()),
         providers: {
             openai: {
@@ -490,6 +491,7 @@ io.on('connection', (socket) => {
         if (typeof newSettings !== 'object' || newSettings === null) return;
         for (const key of ['role', 'company', 'tone', 'detailLevel', 'language']) {
             if (typeof newSettings[key] === 'string' && newSettings[key].length <= 200) {
+                if(key==='company' && newSettings[key]!==session.settings.company) session.webTopic=null;
                 session.settings[key] = newSettings[key];
             }
         }
@@ -587,14 +589,40 @@ io.on('connection', (socket) => {
             const verbatim = data?.inputMode === 'edited' || data?.inputMode === 'voice';
             const cleanedQuestion = verbatim ? transcript.trim() : normalizeSpeechQuery(transcript) || transcript.trim();
 
+            const plan = webPlan(cleanedQuestion,session,data?.webMode||'auto',Boolean(image));
+            if(plan?.needsCompany){
+                socket.emit('companyRequired');
+                return;
+            }
+            if(plan){
+                socket.emit('searchingWeb');
+                const found=await aiEngine.searchPublic(plan,session.settings,abortController.signal);
+                if(abortController.signal.aborted || !socket.connected) return;
+                if(!found){
+                    socket.emit('questionError','I couldn’t verify this on the web. Try a more specific name or question, or switch Web to Off for a general answer.');
+                    return;
+                }
+                const {text,model,sources,suggestions}=found;
+                session.webTopic={topic:plan.topic,company:plan.company};
+                rememberTurn(session,cleanedQuestion,text);
+                socket.emit('rag:contextUsed',{grounded:true,status:'WEB',sources:[],webSources:sources,
+                    searchSuggestions:suggestions,provider:'gemini',model,checkedAt:Date.now()});
+                socket.emit('answer',text);
+                return;
+            }
+
+            const docs=ragEngine.listDocuments(socket.id);
+            const profileRelevant=wantsExperience(cleanedQuestion) || resumeTerms(session.resume||'').some(term=>
+                /[a-z][A-Z]/.test(term) && cleanedQuestion.toLowerCase().includes(term.toLowerCase()));
+            const eligible=docs.filter(d=>d.docType!=='resume'||profileRelevant || Array.isArray(docIds) && docIds.includes(d.docId));
             let ragContext = null;
-            if (ragEngine.listDocuments(socket.id).length > 0 && cleanedQuestion.length > 0) {
+            if (eligible.length && cleanedQuestion.length > 0) {
                 try {
                     ragContext = await ragEngine.retrieveContext(socket.id, retrievalQuery(cleanedQuestion, session.context), {
                         requestId: `${requestId}-rag`,
                         topK,
                         voice: data?.inputMode === 'voice',
-                        docIds
+                        docIds: Array.isArray(docIds)&&docIds.length?docIds:eligible.map(d=>d.docId)
                     });
                 } catch (ragErr) {
                     ragContext = { status: 'EMBEDDING_ERROR', error: ragErr.message, chunks: [], sources: [], totalIndexedChunks: 0 };
@@ -622,6 +650,7 @@ io.on('connection', (socket) => {
                     provider: result.provider,
                     model: result.model
                 });
+                if (!result.isOffline && !/^(?:say |give |make |go deeper|explain (?:that|the trade-offs)|ask me a follow-up|tell me more)/i.test(cleanedQuestion)) session.webTopic=null;
                 if (!result.isOffline) rememberTurn(session, cleanedQuestion || 'Image question', result.text);
                 socket.emit('answer', result.text);
             }

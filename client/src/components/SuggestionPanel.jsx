@@ -1,3 +1,4 @@
+import WebSources from './WebSources';
 import React, { useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import { ExternalLink, Copy, Check, BookOpen, FileText, ChevronDown, ChevronUp } from 'lucide-react';
@@ -6,6 +7,7 @@ import { toast } from './Toaster';
 const SuggestionPanel = ({
     suggestions,
     loading = false,
+    searching = false,
     onPopOut,
     ragContext = null,
     documentsCount = 0,
@@ -32,7 +34,7 @@ const SuggestionPanel = ({
                     <div className="flex items-center gap-2 flex-wrap">
                         <h2 className="text-[13px] font-semibold tracking-tight">Suggested answer</h2>
                         {suggestions && ragContext && (
-                            isGrounded ? (
+                            ragContext.webSources?.length ? <span className="eyebrow">Web · {ragContext.webSources.length} sources</span> : isGrounded ? (
                                 <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-emerald-500 flex items-center gap-1">
                                     <BookOpen size={11} />
                                     Grounded in {sources.length} {sources.length === 1 ? 'passage' : 'passages'}
@@ -52,7 +54,7 @@ const SuggestionPanel = ({
                         )}
                     </div>
                     <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                        {documentsCount > 0
+                        {ragContext?.webSources?.length?'Google Search · Links below':documentsCount > 0
                             ? `${documentsCount} indexed · ${ragContext?.provider||"Check the sources below"}`
                             : 'Add notes to get answers with sources'}
                     </span>
@@ -131,6 +133,7 @@ const SuggestionPanel = ({
                         </div>
 
                         {/* Source passages Section */}
+                        <WebSources context={ragContext}/>
                         {isGrounded && (
                             <div className="mt-4 pt-4 border-t" style={{ borderColor: 'var(--border)' }}>
                                 <button
@@ -193,9 +196,9 @@ const SuggestionPanel = ({
                     <div className="flex flex-col items-center justify-center h-full text-center py-10">
                         <div className="w-8 h-8 rounded-full border-2 border-t-transparent animate-spin" style={{ borderColor: 'var(--text-muted)', borderTopColor: 'transparent' }} />
                         <p className="mt-3 text-[13px] font-medium" style={{ color: 'var(--text)' }}>
-                            {documentsCount > 0 ? 'Retrieving context & generating grounded answer...' : 'Generating answer...'}
+                            {searching?'Checking public sources…':'Putting the answer together…'}
                         </p>
-                        <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>Streaming response via AI cascade...</p>
+                        <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>{searching?'Looking for sources you can open.':'Your answer will appear here.'}</p>
                     </div>
                 ) : (
                     <div className="flex flex-col items-center justify-center h-full text-center py-10">

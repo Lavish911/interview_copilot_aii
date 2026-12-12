@@ -1,3 +1,4 @@
+import {webPlan,webPrompt,webEvidence,wantsExperience} from '../server/web.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { correctSpeech } from '../client/src/lib/dictation.js';
@@ -232,4 +233,63 @@ test('debrief validates structured output and rejects missing fields',()=>{
     assert.deepEqual(parseDebrief(JSON.stringify({...valid,score:95})),valid);
     assert.throws(()=>parseDebrief('{}'));
     assert.throws(()=>parseDebrief('not JSON'));
+});
+
+test('company questions use the interview profile or ask for the missing company',()=>{
+    for(const q of ['Tell me about this company','Why join us?','Why do you want to work here?','Who is our CEO?', 'What do you know about us?', 'What are their products?']){
+        assert.equal(webPlan(q,{settings:{company:'General Tech'}})?.needsCompany,true,q);
+        assert.equal(webPlan(q,{settings:{company:'Infosys'}})?.topic,'Infosys',q);
+    }
+    const p=webPlan('Tell me about Shopify',{settings:{company:'Infosys'}});
+    assert.match(p.topic,/Shopify/);
+    assert.equal(webPlan('What about their competitors?',{webTopic:p}).topic,p.topic);
+    assert.match(webPlan('What is the latest version of React?').question,/React/);
+    assert.equal(webPlan('Why should we hire you?'),null);
+    assert.equal(webPlan('Explain closures'),null);
+    assert.ok(webPlan('Explain closures',{},'always'));
+    assert.equal(webPlan('Tell me about Infosys',{},'off'),null);
+});
+
+test('web search never includes profile documents, style, past turns or attachments',()=>{
+    const s={settings:{company:'Infosys',speakingSample:'PRIVATE_SAMPLE'},resume:'PRIVATE_CV MapleFlow',context:[{answer:'PRIVATE_HISTORY'}]};
+    for(const q of ['Explain my resume','My email is x@example.org','Show the latest version of our internal API','Review the uploaded file','What was your last job?']){
+        assert.equal(webPlan(q,s,'always'),null,q);
+    }
+    assert.equal(webPlan('Tell me about MapleFlow',s),null);
+    assert.equal(webPlan('Latest React docs',s,'always',true),null);
+    const prompt=webPrompt(webPlan('Tell me about our company',s),s.settings);
+    assert.match(prompt,/Infosys/);
+    assert.doesNotMatch(prompt,/PRIVATE_/);
+    assert.equal(wantsExperience('What is a database transaction?'),false);
+    assert.equal(wantsExperience('Tell me about yourself'),true);
+});
+
+test('search evidence only accepts valid unique HTTPS links supplied by the provider',()=>{
+    const links=['https://example.org/news','https://example.org/news','http://example.org','javascript:alert(1)','https://name:pass@example.org','bogus'];
+    const meta={groundingChunks:links.map(uri=>({web:{uri,title:'Article'}})),searchEntryPoint:{renderedContent:'<div>Related</div>'}};
+    const evidence=webEvidence(meta);
+    assert.deepEqual(evidence.sources,[{url:links[0],title:'Article'}]);
+    assert.equal(evidence.suggestions,'<div>Related</div>');
+    assert.deepEqual(webEvidence().sources,[]);
+});
+
+test('web tool uses search and does not pass an ungrounded completion off as researched',async()=>{
+    let grounded=false;
+    const calls=[];
+    class Fake {
+        models={generateContent:async p=>{
+            calls.push(p);
+            return {text:'A fact',candidates:[{groundingMetadata:grounded?{groundingChunks:[{web:{uri:'https://example.org/'}}]}:{}}]};
+        }};
+    }
+    const engine=new AIEngine({GoogleGenAIClass:Fake,geminiKeys:['AIza'+'b'.repeat(35)]});
+    const plan=webPlan('Tell me about Infosys');
+    assert.equal(await engine.searchPublic(plan),null);
+    grounded=true;
+    assert.equal((await engine.searchPublic(plan)).text,'A fact');
+    assert.deepEqual(calls[0].config.tools,[{googleSearch:{}}]);
+    const controller=new AbortController();
+    controller.abort();
+    assert.equal(await engine.searchPublic(plan,{},controller.signal),null);
+    assert.equal(calls.length,3);
 });

@@ -52,6 +52,14 @@ Live voice requests try a faster model for concise replies and can retrieve stro
 3. In **Review**, edit any reply and select **Get feedback**. Gemini receives the most recent eight nonempty replies and matching questions, limited to 1,500 and 550 characters per entry respectively. Without replies, **Build plan** sends just the latest questions. Copilot suggestions are excluded. Only request a debrief for material you can share.
 4. **Export** includes your replies, suggestions and current debrief. These stay in this tab until you clear or reload it. Your browser's speech service may process dictated audio while listening.
 
+### Company and web questions
+
+Set **Company** in the interview settings. Try “What do you know about this company?” and then “What about their competitors?” If the company is missing, enter it in the prompt and select **Save and answer**. Use a full company name or include a location for ambiguous names.
+
+**Web search** starts on **Auto** for company and current questions. **All public questions** allows lookup for general topics too. Use **Off** for private practice. The search request includes the public question, its topic or company, the date and language and length preferences. It excludes uploaded files, screenshots, the style sample and private chat history. Filters are best effort, so keep confidential information out of search questions.
+
+Google Search through Gemini requires a supported model and quota. Usage can be billable under your provider plan. No separate search key is required. Links from the provider appear with the answer, in Review and in exports. If no usable web source comes back, the app keeps your question available for retry. Regular questions can still use streaming answers. **Go deeper**, **Make that shorter** and **Ask me a follow-up** adapt the conversation.
+
 ## Run locally
 
 Use Node.js 22.12+ and npm. Install both workspaces from the repository root.

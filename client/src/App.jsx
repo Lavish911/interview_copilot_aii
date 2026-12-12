@@ -15,7 +15,7 @@ import StealthOverlay from './components/StealthOverlay';
 import ResumeUploader from './components/ResumeUploader';
 import Toaster, {toast} from './components/Toaster';
 import { useTheme } from './hooks/useTheme';
-import { loadLocal, STORAGE_KEYS } from './lib/storage';
+import { loadLocal, saveLocal, STORAGE_KEYS } from './lib/storage';
 
 // Resolve backend URL across Vercel (Render backend), Vite dev (port 5173 -> 3000), and unified same-origin (AI Studio / Render full-stack)
 function resolveBackendUrl() {
@@ -54,6 +54,9 @@ export default function App() {
     const [theme, setTheme] = useTheme();
     const [modal,setModal] = useState('');
     const [prefs,setPrefs] = useState(settings);
+    const [webMode,setWebMode]=useState('auto');
+    const [needsCompany,requireCompany]=useState(false);
+    const [companyDraft,editCompany]=useState('');
     const [connected,setConnected] = useState(socket.connected);
     const [provider,setProvider] = useState(null);
     const [docs,setDocs] = useState([]);
@@ -155,7 +158,14 @@ export default function App() {
                 setTurns(prev=>[turn,...prev].slice(0,80));
                 finish();
             },
-            questionError: fail,
+            searchingWeb(){ if(pending.current) setActive(t=>({...t,searching:true})); },
+            companyRequired(){
+                if(!pending.current) return;
+                const question=pending.current.question;
+                setDraft(prev=>prev || question);
+                requireCompany(true);setActive(null);finish();
+            },
+            questionError(message){setActive(null);fail(message);},
             rateLimited(info) {
                 if(info.operation==='question' || (!info.operation && pending.current && /question/i.test(info.message))) fail(info.message);
                 else toast(info.message,'error');
@@ -187,14 +197,26 @@ export default function App() {
             socket.disconnect().connect();
         },49000);
         pending.current={question,at,timer};
-        setBusy(true); setError(''); setActive({question,at,answer:''});
-        socket.emit('question',{transcript:question,image:image||null,inputMode});
+        requireCompany(false);setBusy(true); setError(''); setActive({question,at,answer:''});
+        socket.emit('question',{transcript:question,image:image||null,inputMode,webMode});
         return true;
+    }
+
+    function useCompany(e){
+        e.preventDefault();
+        const company=companyDraft.trim();
+        if(!company || !connected || busy) return;
+        const updated={...prefs,company};
+        saveLocal(STORAGE_KEYS.settings,updated);
+        setPrefs(updated);
+        socket.emit('updateSettings',{company});
+        requireCompany(false);
+        if(ask(draft)) setDraft('');
     }
 
     function clear() {
         if(pending.current || !window.confirm('Clear the conversation and follow-up context? Indexed documents stay available.')) return;
-        resetCapture(k=>k+1);setDebrief(null);
+        requireCompany(false);editCompany('');resetCapture(k=>k+1);setDebrief(null);
         setActive(null); setDraft(''); setTurns([]); setError('');
         if(socket.connected) socket.emit('clearConversation');
     }
@@ -203,6 +225,7 @@ export default function App() {
         const txt=turns.slice().reverse().map(t=>[
             new Date(t.at).toLocaleString(), 'Question · '+t.question,'Copilot suggestion · '+t.answer,
             ...(t.reply?['My answer · '+t.reply]:[]),
+            ...(t.ctx?.webSources||[]).map(s=>'Web · '+s.title+' '+s.url),
             ...(t.ctx?.sources||[]).map(s=>'Source · '+s.filename+(s.pageNumber?' p. '+s.pageNumber:''))
         ].join('\n\n')).join('\n\n---\n\n') + (debrief?'\n\nSession debrief\n'+[debrief.takeaway,debrief.focus,debrief.exercise].join('\n\n'):'');
         const link=document.createElement('a');
@@ -232,7 +255,7 @@ export default function App() {
             <nav aria-label="Workspace">{NAV.map(([key,label,Icon])=>
                 <button key={key} aria-current={tab===key?'page':undefined} onClick={()=>navigate(key)}><Icon/>{label}</button>)}</nav>
             <div className="rail-note"><span className="eyebrow">Current profile</span><strong>{prefs.role}</strong>
-                <span>{prefs.company} · {prefs.language}</span><button onClick={setup}>Edit profile ↗</button></div>
+                <span>{prefs.company==='General Tech'?'Set company':prefs.company} · {prefs.language}</span><button onClick={setup}>Edit profile ↗</button></div>
         </aside>
         <div className="workspace">
             <header className="topbar">
@@ -252,15 +275,24 @@ export default function App() {
                         {error && <div role="alert" className="notice">{error}</div>}
                         <div className="live-grid">
                             <div className="stack">
-                                <button onClick={setup} className="row spread card profile-link"><span>{prefs.role} · {prefs.language}</span><Settings/></button>
-                                <SpeechInput key={captureKey} onSource={setSource} replyListening={replyListening} {...{socket,connected,ask,busy,draft,setDraft,vocabulary}} glossary={prefs.glossary} language={languages[prefs.language]||'en-US'}/>
+                                <button onClick={setup} className="row spread card profile-link"><span>{prefs.role} · {prefs.company==='General Tech'?'Set company':prefs.company}</span><Settings/></button>
+                                {needsCompany && <form className="card composer" onSubmit={useCompany}>
+                                    <h2>Which company?</h2>
+                                    <label className="small">Company name
+                                        <input className="company-input" required maxLength={120} value={companyDraft} placeholder="e.g. Infosys" onChange={e=>editCompany(e.target.value)}/>
+                                    </label>
+                                    <p className="fine">Save the company in this browser and search for the question below.</p>
+                                    <div className="row wrap"><button className="pill main" disabled={busy||!connected||!draft.trim()||!companyDraft.trim()}>Save and answer</button>
+                                    <button className="link" type="button" onClick={()=>requireCompany(false)}>Cancel</button></div>
+                                </form>}
+                                <SpeechInput webMode={webMode} setWebMode={setWebMode} key={captureKey} onSource={setSource} replyListening={replyListening} {...{socket,connected,ask,busy,draft,setDraft,vocabulary}} glossary={prefs.glossary} language={languages[prefs.language]||'en-US'}/>
                             </div>
                             <div className="stack min-w-0">
                                 {active && <div className="asked">{active.question}</div>}
-                                <SuggestionPanel key={active?.at || 'empty'} suggestions={active?.answer||''} loading={busy}
+                                <SuggestionPanel key={active?.at || 'empty'} suggestions={active?.answer||''} loading={busy} searching={active?.searching}
                                     onPopOut={isStealth?closeFloat:openStealthPip} ragContext={active?.ctx} documentsCount={docs.length} onManageDocs={openDocs}/>
                                 {active?.answer && !busy && <div className="row wrap">
-                                    {['Give a concrete example','Make that shorter','Explain the trade-offs'].map(q=>
+                                    {['Give a concrete example','Make that shorter','Go deeper','Ask me a follow-up'].map(q=>
                                         <button key={q} className="pill" disabled={!connected||replyListening} onClick={()=>ask(q)}>{q}</button>)}
                                 </div>}
                                 {!busy && turns[0]?.at===active?.at && active && <MyAnswer key={active.at} turn={turns[0]} {...{connected,source,vocabulary}}

@@ -5,7 +5,7 @@ import { toast } from './Toaster';
 const ToneSettings = ({ socket, onClose, languages }) => {
     const saved = loadLocal(STORAGE_KEYS.settings, {});
     const [role, setRole] = useState(saved.role || "Software Engineer");
-    const [company, setCompany] = useState(saved.company || "General Tech");
+    const [company, setCompany] = useState(saved.company==='General Tech'?'':saved.company||'');
     const [tone, setTone] = useState(saved.tone || "Conversational");
     const [detailLevel, setDetailLevel] = useState(saved.detailLevel || "Concise");
 
@@ -51,12 +51,13 @@ const ToneSettings = ({ socket, onClose, languages }) => {
                     <label className="block">
                         <span className="text-[11px] font-semibold tracking-widest uppercase" style={{ color: 'var(--text-faint)' }}>Company</span>
                         <input
-                            maxLength={150} value={company}
+                            maxLength={120} value={company}
                             onChange={(e) => setCompany(e.target.value)}
-                            placeholder="e.g. Google, Startup"
+                            placeholder="e.g. Infosys or Microsoft"
                             className="mt-1.5 w-full rounded-xl border px-3.5 py-3 text-sm"
                             style={{ background: 'var(--surface-2)', borderColor: 'var(--border)', color: 'var(--text)' }}
                         />
+                        <span className="fine">Used when you ask about “this company” or “why join us?”</span>
                     </label>
 
                     <div className="grid grid-cols-2 gap-3">

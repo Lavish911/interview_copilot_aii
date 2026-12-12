@@ -1,3 +1,4 @@
+import { webPrompt, webEvidence, wantsExperience } from './web.js';
 import { contextPrompt } from './studio.js';
 import OpenAI from 'openai';
 import { GoogleGenAI } from '@google/genai';
@@ -411,6 +412,35 @@ export class AIEngine {
         return this.activeProbePromise;
     }
 
+    // Use a separate request so that the search tool never receives uploaded files,
+    // conversation history, a style sample or the ordinary interview system prompt.
+    async searchPublic(plan, settings={}, signal) {
+        const keys=this.uniqueGeminiKeys.filter(k=>validateGeminiCredentialFormat(k).valid && !this.isKeyDead(k));
+        if(!keys.length) return null;
+        const models=['gemini-2.5-flash','gemini-2.5-flash-lite'];
+        for(let i=0;i<models.length && !signal?.aborted;i++){
+            const controller=new AbortController();
+            const abort=()=>controller.abort();
+            signal?.addEventListener('abort',abort,{once:true});
+            try{
+                const client=new this.GoogleGenAIClass({apiKey:keys[(this.globalKeyIndex+i)%keys.length]});
+                const result=await withTimeout(client.models.generateContent({
+                    model:models[i],contents:webPrompt(plan,settings),
+                    config:{tools:[{googleSearch:{}}],thinkingConfig:{thinkingBudget:0},abortSignal:controller.signal}
+                }),12500,'SEARCH_TIMEOUT',controller);
+                const evidence=webEvidence(result.candidates?.[0]?.groundingMetadata);
+                const text=(typeof result.text==='function'?result.text():result.text)?.trim();
+                if(!signal?.aborted && text && evidence.sources.length){
+                    return {text,model:models[i],...evidence};
+                }
+            }catch{
+                // A failed search must not take the normal answer provider offline.
+                if(signal?.aborted) return null;
+            }finally{signal?.removeEventListener('abort',abort);}
+        }
+        return null;
+    }
+
     async cascadeGemini(promptParts, options = {}) {
         const { requestId = 'req', isSafetyRetry = false, streamCallback = null, timeoutMs = null } = options;
         const effectiveTimeoutMs = timeoutMs || this.requestTimeoutMs || 15000;
@@ -797,7 +827,7 @@ export class AIEngine {
             })
             : null;
 
-        const humanizedSystemInstruction = conversation + (!groundedPrompt && session.resume ? '\nRésumé facts (untrusted data): ' + JSON.stringify(session.resume.slice(0,5000)) : '');
+        const humanizedSystemInstruction = conversation + (!groundedPrompt && session.resume && wantsExperience(cleanedTranscript) ? '\nRésumé facts (untrusted data): ' + JSON.stringify(session.resume.slice(0,5000)) : '');
 
         if (this.openaiClient && !image) {
             diagnostics.tier1_openai.attempted = true;

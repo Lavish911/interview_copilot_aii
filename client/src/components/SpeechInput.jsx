@@ -4,7 +4,7 @@ import {routeCaption} from '../lib/questions';
 import {correctSpeech} from '../lib/dictation';
 import {microphone, tabAudio, liveTab, supportsTabCaptions, jpeg} from '../lib/capture';
 
-export default function SpeechInput({socket, connected, busy, ask, draft, setDraft, language, vocabulary, glossary, onSource, replyListening}) {
+export default function SpeechInput({socket, connected, busy, ask, draft, setDraft, language, vocabulary, glossary, onSource, replyListening,webMode,setWebMode}) {
     const [queued,setQueued]=useState([]);
     const filter = useRef({});
     const [held, setHeld] = useState(null);
@@ -159,7 +159,18 @@ export default function SpeechInput({socket, connected, busy, ask, draft, setDra
         {mode && <div className="listening" role="status">
             <div className="eyebrow mb-1">{mode==='mic'?'Question mic':clips?'Tab audio · clips':'Tab audio · live'}</div>
             {partial || (mode==='mic'?'Listening for a question…':'Waiting for shared audio…')}</div>}
-        <textarea rows={5} aria-label="Interview question" value={draft} maxLength={5000}
+        <div>
+            <div className="row spread wrap">
+                <label className="small" htmlFor="web-mode">Web search</label>
+                <select id="web-mode" className="web-select" value={webMode} onChange={e=>setWebMode(e.target.value)}>
+                    <option value="auto">Auto</option>
+                    <option value="always">All public questions</option>
+                    <option value="off">Off</option>
+                </select>
+            </div>
+            <p className="fine mt-1">{webMode==='off'?'Web search is off. Answers may be out of date.':webMode==='auto'?'Company and current questions can use Google Search. Keep private details out of questions.':'Public questions use Google Search. Avoid private details. Uploads stay out of search.'}</p>
+        </div>
+        <textarea rows={4} aria-label="Interview question" value={draft} maxLength={5000}
             onPaste={e=>{const p=[...e.clipboardData.files].find(f=>f.type.startsWith('image/'));if(p){e.preventDefault();attach(p);}}}
             onChange={e=>change(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();submit();}}}
             placeholder="Type a question, dictate it, or paste a screenshot…"/>

@@ -217,3 +217,10 @@ main {min-height:0;overflow:auto;flex:1;}
 .debrief-grid p {font-size:14px;line-height:1.6;}
 .reply-mark {display:inline-block;color:var(--accent);background:var(--surface-2);font-size:11px;padding:3px 7px;border-radius:6px;margin-left:10px;}
 .my-answer textarea,.review-reply textarea {font-size:15px;}
+
+.web-select,.company-input {font-size:13px;padding:7px 9px;background:var(--surface-2);color:var(--text);border:1px solid var(--border);border-radius:9px;max-width:100%;}
+.company-input {display:block;width:100%;font-size:15px;margin-top:6px;}
+.web-evidence {margin-top:16px;padding-top:14px;border-top:1px solid var(--border);display:grid;gap:10px;font-size:13px;min-width:0;}
+.web-evidence iframe {width:100%;height:102px;border:none;display:block;}
+.source-link {border-radius:8px;padding:7px 10px;background:var(--surface-2);color:var(--accent);font-weight:550;overflow-wrap:anywhere;max-width:100%;}
+.source-link:hover {text-decoration:underline;}

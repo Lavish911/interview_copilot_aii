@@ -1,3 +1,4 @@
+import WebSources from './WebSources';
 import {useState,useEffect,useRef} from 'react';
 import ReactMarkdown from 'react-markdown';
 import {loadLocal, saveLocal, STORAGE_KEYS} from '../lib/storage';
@@ -65,7 +66,8 @@ export default function Analytics({turns,sessionButtons,navigate,socket,connecte
                 <textarea rows={3} value={t.reply||''} placeholder="Add your own reply for feedback" onChange={e=>saveReply(t.at,e.target.value,false)}/>
             </label>
             <p className="eyebrow mt-4 mb-2">Copilot suggestion</p>
-            <ReactMarkdown>{t.answer}</ReactMarkdown>
+            <ReactMarkdown skipHtml components={{img:()=>null}}>{t.answer}</ReactMarkdown>
+            <WebSources context={t.ctx}/>
             {t.ctx?.sources?.map(s=><p key={s.chunkId} className="small mt-2">{s.filename} · {s.excerpt}</p>)}
             <button className="pill mt-4" onClick={()=>navigate('mock',t.question)}>Practice this question</button>
         </details>)}
