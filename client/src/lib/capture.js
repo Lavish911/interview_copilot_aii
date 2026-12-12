@@ -6,7 +6,7 @@ export function createSegmenter(emit) {
         if (rms > 240) { speaking++; quiet = 0; }
         else quiet++;
         if (!speaking) frames = frames.slice(-3);
-        if (quiet >= 9 || frames.length >= 185) {
+        if (quiet >= 6 || frames.length >= 185) {
             if (speaking >= 3) {
                 const pcm = new Int16Array(frames.length * frame.length);
                 frames.forEach((part, i) => pcm.set(part, i * frame.length));
@@ -17,14 +17,42 @@ export function createSegmenter(emit) {
     };
 }
 
-export function microphone(language, partial, commit, fail) {
+// Restrict start(track) to supported desktop Chromium. Older browsers can
+// silently ignore the argument and listen to the default microphone.
+export function supportsTabCaptions(ua) {
+    return !/Android|Mobile/i.test(ua) && Number(/Chrome\/(\d+)/.exec(ua)?.[1]) >= 135;
+}
+
+export async function liveTab(language, partial, commit, fail, signal) {
+    if (!supportsTabCaptions(navigator.userAgent) || !navigator.mediaDevices?.getDisplayMedia)
+        throw new Error('Use a recent desktop Chrome browser, or try audio clips.');
+    const stream = await navigator.mediaDevices.getDisplayMedia({video:true,audio:true});
+    const track = stream.getAudioTracks()[0];
+    let close;
+    const release = () => stream.getTracks().forEach(t=>t.stop());
+    if (signal.aborted) { release(); return; }
+    try {
+        if (!track || track.readyState !== 'live') throw new Error('Choose a tab and enable Share tab audio.');
+        for(const t of stream.getTracks()) t.onended=()=>{if(!signal.aborted) fail('Tab sharing ended.');};
+        close=microphone(language,partial,commit,fail,track);
+        signal.addEventListener('abort',()=>{close();release();},{once:true});
+        return close;
+    } catch(e) {release();throw e;}
+}
+
+export function microphone(language, partial, commit, fail, track = null) {
     const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!Recognition) throw new Error('Browser dictation unavailable. Try Chrome or type instead.');
     const rec = new Recognition();
-    let pending = '', interim = '', timer, closed = false, restarts = 0;
+    let finalized = 0, pending = '', interim = '', timer, closed = false, restarts = 0;
     rec.continuous = true;
     rec.interimResults = true;
     rec.lang = language;
+    const start = () => {
+        if (!track) return rec.start();
+        if (track.kind!=='audio' || track.readyState!=='live') throw new Error('The tab audio track ended.');
+        rec.start(track);
+    };
     function flush() {
         clearTimeout(timer);
         const text = (pending + ' ' + interim).trim();
@@ -38,25 +66,27 @@ export function microphone(language, partial, commit, fail) {
         restarts = 0;
         clearTimeout(timer);
         interim = '';
-        for (let i = event.resultIndex; i < event.results.length; i++) {
+        for (let i = finalized; i < event.results.length; i++) {
             const r = event.results[i];
-            if (r.isFinal) pending += ' ' + r[0].transcript;
+            if (r.isFinal) { pending += ' ' + r[0].transcript; finalized=i+1; }
             else interim += r[0].transcript;
         }
         partial((pending + ' ' + interim).trim());
-        if (pending && !interim) timer = setTimeout(flush, 900);
+        if (pending && !interim) timer = setTimeout(flush, /[?？]$/.test(pending.trim()) ? 120 : 320);
     };
     rec.onerror = e => {
-        if (!closed && e.error !== 'no-speech') fail('Microphone stopped (' + e.error + '). Check browser permissions or type instead.');
+        if (!closed && e.error !== 'no-speech') fail(track ? 'Live tab captions stopped (' + e.error + '). Try audio clips.' : 'Microphone stopped (' + e.error + '). Check browser permissions or type instead.');
     };
     rec.onend = () => {
         if (closed) return;
         flush();
         if (++restarts > 3) return fail('Dictation paused. Start the microphone again to continue.');
-        try { rec.start(); } catch { fail('Could not restart dictation.'); }
+        finalized=0;
+        try { start(); } catch { fail('Could not restart dictation.'); }
     };
-    rec.start();
+    start();
     return () => {
+        if (closed) return "";
         closed = true;
         clearTimeout(timer);
         rec.abort();

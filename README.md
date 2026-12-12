@@ -34,10 +34,16 @@ The [answer panel](client/src/components/SuggestionPanel.jsx) distinguishes thre
 ## Practice modes
 
 - **Home** has 20 searchable prompts. Start a mock with a prompt or bring it into Copilot.
-- **Copilot** accepts text, microphone dictation, shared tab audio and screenshots. Type or edit the draft before sending. Auto-answer is off by default and only submits new speech when the draft is empty, no image is attached and the previous request has finished.
+- **Copilot** accepts text, microphone dictation, shared tab audio and screenshots. Live captions appear while you speak. Technical terms and spellings from the active résumé are corrected before submission. Edit the draft or undo corrections before sending. Auto-answer is off by default and only submits new speech when the draft is empty, no image is attached and the previous request has finished.
 - **Mock** offers timed answers, dictation, feedback, retries and follow-ups. AI scores are practice estimates. When AI scoring is unavailable, the app gives a basic check and leaves the score blank.
 - **Résumé** compares a résumé with a target role and job description. **Code** runs JavaScript in a browser worker and can bring code into Copilot for review.
 - **Review** shows the last 80 answers in this tab. Export before reloading. Clear removes the conversation and follow-up context while keeping indexed documents. Saving mock feedback and answers in this browser is optional and limited to 50 entries.
+
+### Personalize spoken answers
+
+In **Settings**, choose **Conversational** and **Concise**. Add two or three sentences under **How I speak** to guide phrasing. The example is saved in this browser and shared with the answer provider. Use invented details and avoid names or confidential content. Add tricky product names under **Extra spellings**. For automatic answers, check **Auto-answer** before speaking. New questions wait while an answer is streaming. Use **Edit instead** to review queued text.
+
+Live voice requests try a faster model for concise replies and can retrieve strong word matches directly from indexed passages. Other queries still use embeddings. Lexical hits have no cosine score. The default answer length is a preference, and code or detailed requests can take more space.
 
 ## Run locally
 
@@ -81,7 +87,7 @@ curl http://localhost:3000/api/rag/query \
 
 ## Data handling
 
-Use audio only with everyone's permission and where assistance is allowed. Microphone dictation uses browser speech recognition, which may rely on an external service. For tab audio, use a supported desktop browser on HTTPS or localhost, select a tab and enable audio sharing. The [capture module](client/src/lib/capture.js) sends short audio clips through the server to Gemini. Tab video is not sent with the audio. Attach or capture a screenshot separately and explicitly submit it with Answer or Enter.
+Use audio only with everyone's permission and where assistance is allowed. Microphone dictation uses browser speech recognition, which may rely on an external service. For tab audio, use HTTPS or localhost, select a tab and enable audio sharing. Supported desktop Chromium browsers (135+) can use the browser speech service with the selected tab's audio track. When live tab recognition is unavailable or you select the clips option, the [capture module](client/src/lib/capture.js) sends short audio clips through the server to Gemini. Browser support and network speed affect latency. Tab video is not sent with the audio. Attach or capture a screenshot separately and explicitly submit it with Answer or Enter.
 
 Use fictional or redacted material for practice. Configured providers can receive questions, document text, retrieved passages and images. Server-side session IDs separate working sets. The HTTP API accepts a client-supplied session ID, so this mechanism alone cannot authenticate a user.
 

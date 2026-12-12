@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { rememberTurn, retrievalQuery, contextPrompt, audioPart, practiceFallback, resumeFallback } from '../server/studio.js';
+import { correctSpeech } from '../client/src/lib/dictation.js';
+import { supportsTabCaptions } from '../client/src/lib/capture.js';
+import { RAGEngine } from '../server/rag_engine.js';
+import { resumeTerms, rememberTurn, retrievalQuery, contextPrompt, audioPart, practiceFallback, resumeFallback } from '../server/studio.js';
 import { createSegmenter, microphone } from '../client/src/lib/capture.js';
 import { AIEngine, normalizeSpeechQuery } from '../server/ai_engine.js';
 
@@ -92,4 +95,68 @@ test('dictation tries Flash Lite first without changing general answer routing',
 test('code review preserves newlines, indentation and repeated words', () => {
     const code = "Review this:\n  const cash = 'data data';\n  console.log(cash);";
     assert.equal(normalizeSpeechQuery(code), code);
+});
+
+test('corrects split terms, single-letter recognition errors and technical speech',()=>{
+    const words=resumeTerms('MapleFlow used Node.js, PostgreSQL and Redis. Contact Hidden@Example.com');
+    assert.equal(words.includes('Hidden'),false);
+    assert.equal(correctSpeech('How did maple flow use node j s and post grass?',words),'How did MapleFlow use Node.js and PostgreSQL?');
+    assert.equal(correctSpeech('Tell me about MapleFlaw',words),'Tell me about MapleFlow');
+    assert.equal(correctSpeech('Explain orchid desk',[], 'OrchidDesk'),'Explain OrchidDesk');
+    assert.equal(correctSpeech('How does red is cash data?', words),'How does Redis cache data?');
+    assert.equal(correctSpeech('Red is my favorite color. Can I pay cash?',words),'Red is my favorite color. Can I pay cash?');
+    assert.equal(correctSpeech('How much cash is in the bank database?',words),'How much cash is in the bank database?');
+    assert.equal(correctSpeech('Tell me about maple flow',[]),'Tell me about maple flow');
+});
+
+test('live captions bind the selected track and commit finalized speech once', async t=>{
+    assert.equal(supportsTabCaptions('Chrome/134'),false);
+    assert.equal(supportsTabCaptions('Chrome/135 Android'),false);
+    assert.equal(supportsTabCaptions('Chrome/135'),true);
+    const audio={kind:'audio',readyState:'live'}, results=[], previews=[];
+    let rec;
+    globalThis.window={SpeechRecognition:class{
+        constructor(){rec=this;}
+        start(track){assert.equal(track,audio);}
+        abort(){this.onend();}
+    }};
+    t.after(()=>{delete globalThis.window;});
+    const close=microphone('en-IN',x=>previews.push(x),x=>results.push(x),assert.fail,audio);
+    const speech=(transcript,isFinal)=>({0:{transcript},isFinal});
+    rec.onresult({results:[speech('What',false)]});
+    assert.deepEqual(previews,['What']);
+    const final={results:[speech('What is SQL?',true)]};
+    rec.onresult(final);
+    rec.onresult(final);
+    await new Promise(resolve=>setTimeout(resolve,210));
+    assert.deepEqual(results,['What is SQL?']);
+    rec.onend();
+    assert.equal(close(),'');
+    assert.throws(()=>microphone('en-US',()=>{},()=>{},assert.fail,{kind:'video'}),/track ended/);
+});
+
+test('fast speech retrieval stays in the current session, omits vectors and honors filters',async()=>{
+    const db=new RAGEngine();
+    const part={ownerId:'me',docId:'a',docType:'resume',filename:'notes.txt',text:'MapleFlow stores retries in Redis',embedding:[1,2]};
+    db.chunksByOwner.set('me',[part,{...part,ownerId:'other',text:'MapleFlow stores retries in another database'}]);
+    const result=await db.retrieveContext('me','How does MapleFlow store retries?',{voice:true});
+    assert.equal(result.sources.length,1);
+    assert.equal(result.chunks[0].text,part.text);
+    assert.equal('embedding' in result.chunks[0],false);
+    await assert.rejects(db.retrieveContext('me','MapleFlow retries',{voice:true,docIds:['b']}),/EMBEDDING_PROVIDER_UNAVAILABLE/);
+    await assert.rejects(db.retrieveContext('me','unrelated question',{voice:true}),/EMBEDDING_PROVIDER_UNAVAILABLE/);
+});
+
+test('style preferences reach both grounded and general answers, without rewriting edited speech',async()=>{
+    const engine=new AIEngine({geminiKeys:['AIza'+'a'.repeat(35)]});
+    const requests=[];
+    engine.cascadeGemini=async (parts,opts)=>{requests.push([parts.join(' '),opts]);return {response:{text:()=> 'Short answer.'}};};
+    const profile={settings:{speakingSample:'I like keeping it simple.',detailLevel:'Concise'}};
+    await engine.generateAnswer('red is my color',null,profile,'voice',null,{verbatim:true,fastAnswer:true});
+    assert.match(requests[0][0],/red is my color/);
+    assert.match(requests[0][0],/I like keeping it simple/);
+    assert.equal(requests[0][1].fastAnswer,true);
+    await engine.generateAnswer('Why?',null,profile,'voice',null,{ragContext:{chunks:[{filename:'note',text:'Used Node.js'}]}});
+    assert.match(requests[1][0],/I like keeping it simple/);
+    assert.match(requests[1][0],/one short paragraph/);
 });

@@ -6,13 +6,15 @@ const ToneSettings = ({ socket, onClose, languages }) => {
     const saved = loadLocal(STORAGE_KEYS.settings, {});
     const [role, setRole] = useState(saved.role || "Software Engineer");
     const [company, setCompany] = useState(saved.company || "General Tech");
-    const [tone, setTone] = useState(saved.tone || "Confident");
+    const [tone, setTone] = useState(saved.tone || "Conversational");
     const [detailLevel, setDetailLevel] = useState(saved.detailLevel || "Concise");
 
     const [language,setLanguage] = useState(saved.language || languages[0]);
+    const [speakingSample, sample] = useState(saved.speakingSample || '');
+    const [glossary, terms] = useState(saved.glossary || '');
     const handleSave = () => {
-        const settings = { role:role.trim()||'Software Engineer', company:company.trim()||'General Tech', tone, detailLevel, language };
-        if (socket.connected) socket.emit('updateSettings', settings);
+        const settings = { role:role.trim()||'Software Engineer', company:company.trim()||'General Tech', tone, detailLevel, language, speakingSample:speakingSample.trim(), glossary:glossary.trim() };
+        if (socket.connected) socket.emit('updateSettings', {...settings,glossary:undefined});
         saveLocal(STORAGE_KEYS.settings, settings);
         toast('Context saved — answers will match this role', 'success');
         onClose();
@@ -66,6 +68,7 @@ const ToneSettings = ({ socket, onClose, languages }) => {
                                 className="mt-1.5 w-full rounded-xl border px-3 py-3 text-sm"
                                 style={{ background: 'var(--surface-2)', borderColor: 'var(--border)', color: 'var(--text)' }}
                             >
+                                <option>Conversational</option>
                                 <option>Professional</option>
                                 <option>Confident</option>
                                 <option>Casual</option>
@@ -85,6 +88,17 @@ const ToneSettings = ({ socket, onClose, languages }) => {
                             </select>
                         </label>
                     </div>
+                    <label className="block small">How I speak (optional)
+                        <textarea rows={3} maxLength={450} value={speakingSample} onChange={e=>sample(e.target.value)}
+                            placeholder="I’d start small. First I’d check the logs to see where the request slows down. Then I’d fix that part and test it again."
+                            className="mt-1.5 w-full rounded-xl border px-3 py-2 text-sm" style={{background:'var(--surface-2)',borderColor:'var(--border)'}}/>
+                        <span className="fine">Write a few lines the way you speak. Shared with the AI for style only. Leave out personal details.</span>
+                    </label>
+                    <label className="block small">Extra spellings for dictation
+                        <input value={glossary} maxLength={300} onChange={e=>terms(e.target.value)} placeholder="MapleFlow, Next.js, LangChain"
+                            className="mt-1.5 w-full rounded-xl border px-3 py-2 text-sm" style={{background:'var(--surface-2)',borderColor:'var(--border)'}}/>
+                        <span className="fine">Separate terms with commas. Résumé terms are picked up automatically.</span>
+                    </label>
                 </div>
 
                 <div className="p-6 pt-0">

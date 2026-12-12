@@ -44,7 +44,7 @@ const NAV = [
     ['dashboard','Home',Home], ['copilot','Copilot',Mic], ['mock','Mock',Headphones],
     ['code','Code',Braces], ['resume','Résumé',FileText], ['analytics','Review',BookOpen],
 ];
-const defaults = { role:'Software Engineer', company:'General Tech', language:'English (US)', tone:'Confident', detailLevel:'Concise' };
+const defaults = { role:'Software Engineer', company:'General Tech', language:'English (US)', tone:'Conversational', detailLevel:'Concise' };
 const languages = {'English (US)':'en-US','English (India)':'en-IN','Hindi':'hi-IN','French':'fr-FR','Spanish':'es-ES','German':'de-DE','Portuguese':'pt-BR','Japanese':'ja-JP'};
 const settings = () => ({...defaults, ...loadLocal(STORAGE_KEYS.settings,{})});
 
@@ -56,6 +56,14 @@ export default function App() {
     const [connected,setConnected] = useState(socket.connected);
     const [provider,setProvider] = useState(null);
     const [docs,setDocs] = useState([]);
+    const [vocabulary,setVocabulary]=useState([]);
+    useEffect(()=>{
+        let active=true;
+        setVocabulary([]);
+        if (connected && docs.some(d=>d.docType==='resume')) socket.timeout(5000).emitWithAck('speech:terms')
+            .then(words=>{if(active && Array.isArray(words)) setVocabulary(words);}).catch(()=>{});
+        return ()=>{active=false;};
+    },[connected,docs]);
     const [draft,setDraft] = useState('');
     const [active,setActive] = useState(null);
     const [turns,setTurns] = useState([]);
@@ -119,7 +127,7 @@ export default function App() {
             connect() {
                 setConnected(true);
                 socket.emit('requestSessionState');
-                socket.emit('updateSettings',settings());
+                socket.emit('updateSettings',{...settings(),glossary:undefined});
             },
             disconnect() {
                 fail('Connection lost. Review your question and retry after reconnecting.');
@@ -155,7 +163,7 @@ export default function App() {
         };
     },[]);
 
-    function ask(text, image) {
+    function ask(text, image, inputMode='edited') {
         const question=text.trim();
         if(!socket.connected || pending.current || !question || question.length>5000) return false;
         const at=Date.now();
@@ -169,7 +177,7 @@ export default function App() {
         },49000);
         pending.current={question,at,timer};
         setBusy(true); setError(''); setActive({question,at,answer:''});
-        socket.emit('question',{transcript:question,image:image||null});
+        socket.emit('question',{transcript:question,image:image||null,inputMode});
         return true;
     }
 
@@ -232,7 +240,7 @@ export default function App() {
                         <div className="live-grid">
                             <div className="stack">
                                 <button onClick={setup} className="row spread card profile-link"><span>{prefs.role} · {prefs.language}</span><Settings/></button>
-                                <SpeechInput {...{socket,connected,ask,busy,draft,setDraft}} language={languages[prefs.language]||'en-US'}/>
+                                <SpeechInput {...{socket,connected,ask,busy,draft,setDraft,vocabulary}} glossary={prefs.glossary} language={languages[prefs.language]||'en-US'}/>
                             </div>
                             <div className="stack min-w-0">
                                 {active && <div className="asked">{active.question}</div>}
@@ -246,7 +254,7 @@ export default function App() {
                         </div>
                         {turns.length>0 && <button className="pill mt-5" onClick={()=>navigate('analytics')}>Review conversation · {turns.length}</button>}
                     </div>}
-                    {tab==='mock' && <MockInterviewUI socket={socket} seed={mockSeed} connected={connected} language={languages[prefs.language]} onExit={()=>navigate('dashboard')}/>}
+                    {tab==='mock' && <MockInterviewUI socket={socket} seed={mockSeed} connected={connected} glossary={prefs.glossary} vocabulary={vocabulary} language={languages[prefs.language]} onExit={()=>navigate('dashboard')}/>}
                     {tab==='code' && <div className="shell"><CodeEditor onReview={code=>navigate('copilot','Review this JavaScript solution. Explain complexity, edge cases and a test to add.\n'+code)}/></div>}
                     {tab==='resume' && <ResumeAnalyzer socket={socket} apiBaseUrl={API_BASE_URL} onExit={()=>navigate('dashboard')}/>}
                     {tab==='analytics' && <Analytics {...{turns,sessionButtons,navigate}}/>}

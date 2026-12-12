@@ -1,10 +1,11 @@
+import {correctSpeech} from '../lib/dictation';
 import {microphone} from '../lib/capture';
 import React, { useState, useEffect, useRef } from 'react';
 import ReactMarkdown from 'react-markdown';
 import { loadLocal, saveLocal, STORAGE_KEYS } from '../lib/storage';
 import { toast } from './Toaster';
 
-const MockInterviewUI = ({ socket, onExit, seed, connected, language }) => {
+const MockInterviewUI = ({ socket, onExit, seed, connected, language, vocabulary, glossary }) => {
     const [question, setQuestion] = useState(seed||"");
     const [answer, setAnswer] = useState("");
     const [feedback, setFeedback] = useState(null);
@@ -13,6 +14,8 @@ const MockInterviewUI = ({ socket, onExit, seed, connected, language }) => {
     const [elapsed, setElapsed] = useState(0);
     const [, setHistory] = useState(() => loadLocal(STORAGE_KEYS.mockHistory, []));
     const questionStartRef = useRef(seed?Date.now():null);
+    const spelling=useRef();
+    spelling.current = raw=>correctSpeech(raw,vocabulary,glossary);
     const recorder = useRef(null);
     const [listening, setListening]=useState(false);
     const [partial, setPartial]=useState('');
@@ -20,15 +23,15 @@ const MockInterviewUI = ({ socket, onExit, seed, connected, language }) => {
     const saveRef = useRef(false);
     function stop() {
         const tail = recorder.current?.();
-        if (tail) setAnswer(prev=>(prev+' '+tail).trim().slice(0,5000));
+        if (tail) setAnswer(prev=>(prev+' '+spelling.current(tail)).trim().slice(0,5000));
         recorder.current=null; setListening(false); setPartial('');
     }
     function dictate() {
         if (listening) return stop();
         window.speechSynthesis?.cancel();
         try {
-            recorder.current=microphone(language||'en-US', setPartial,
-                text=>setAnswer(prev=>(prev+' '+text).trim().slice(0,5000)),
+            recorder.current=microphone(language||'en-US', raw=>setPartial(spelling.current(raw)),
+                text=>setAnswer(prev=>(prev+' '+spelling.current(text)).trim().slice(0,5000)),
                 error=>{stop();toast(error,'error');});
             setListening(true);
         } catch(e) { toast(e.message,'error'); }

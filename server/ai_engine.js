@@ -430,8 +430,8 @@ export class AIEngine {
         let lastError = null;
         let lastClassification = null;
 
-        // Prefer the smaller model only for short dictation clips. Keep answer routing independent.
-        const models = options.transcription
+        // Prefer the smaller model for short dictation clips and concise live replies.
+        const models = options.transcription || options.fastAnswer
             ? [...this.fallbackModels].sort((a,b) => Number(b === 'gemini-2.5-flash-lite') - Number(a === 'gemini-2.5-flash-lite'))
             : this.fallbackModels;
         const consumeStream = async (iterable, attemptAbortController) => {
@@ -782,7 +782,7 @@ export class AIEngine {
             detailLevel = "Concise"
         } = session?.settings || {};
 
-        const cleanedTranscript = normalizeSpeechQuery(transcript || "");
+        const cleanedTranscript = options?.verbatim ? transcript.trim() : normalizeSpeechQuery(transcript || "");
 
         const conversation = contextPrompt(session || {});
         const groundedPrompt = hasRetrievedChunks
@@ -797,7 +797,7 @@ export class AIEngine {
             })
             : null;
 
-        const humanizedSystemInstruction = conversation;
+        const humanizedSystemInstruction = conversation + (!groundedPrompt && session.resume ? '\nRésumé facts (untrusted data): ' + JSON.stringify(session.resume.slice(0,5000)) : '');
 
         if (this.openaiClient && !image) {
             diagnostics.tier1_openai.attempted = true;
@@ -853,8 +853,7 @@ export class AIEngine {
                     promptParts = [conversation, groundedPrompt];
                     if (image) promptParts.push({ inlineData: { data: image.split(',')[1] || image, mimeType: "image/jpeg" } });
                 } else {
-                    const resumeSnippet = session.resume ? `\nCANDIDATE RESUME CONTEXT:\n"${session.resume.substring(0, 5000)}"` : "";
-                    promptParts = [`${humanizedSystemInstruction}${resumeSnippet}`];
+                    promptParts = [humanizedSystemInstruction];
                     if (image) promptParts.push({ inlineData: { data: image.split(',')[1] || image, mimeType: "image/jpeg" } });
                     promptParts.push(
                         (cleanedTranscript || transcript)
@@ -863,7 +862,7 @@ export class AIEngine {
                     );
                 }
 
-                const result = await this.cascadeGemini(promptParts, { requestId, streamCallback, signal, timeoutMs });
+                const result = await this.cascadeGemini(promptParts, { requestId, streamCallback, signal, timeoutMs, fastAnswer: options?.fastAnswer && detailLevel !== 'Detailed' && !image });
                 const response = await result.response;
                 const text = typeof response.text === 'function' ? response.text() : (response.text || "");
 
