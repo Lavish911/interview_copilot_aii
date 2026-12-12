@@ -1,15 +1,30 @@
 import {useState, useRef, useEffect, useCallback} from 'react';
 import {Mic, AudioLines, Monitor, Paperclip, ArrowUp, X, Square} from 'lucide-react';
+import {routeCaption} from '../lib/questions';
 import {correctSpeech} from '../lib/dictation';
 import {microphone, tabAudio, liveTab, supportsTabCaptions, jpeg} from '../lib/capture';
 
-export default function SpeechInput({socket, connected, busy, ask, draft, setDraft, language, vocabulary, glossary}) {
+export default function SpeechInput({socket, connected, busy, ask, draft, setDraft, language, vocabulary, glossary, onSource, replyListening}) {
     const [queued,setQueued]=useState([]);
+    const filter = useRef({});
+    const [held, setHeld] = useState(null);
     const [original,setOriginal]=useState(null);
     const lastSent=useRef(0);
     const liveAvailable = Boolean((window.SpeechRecognition || window.webkitSpeechRecognition) && supportsTabCaptions(navigator.userAgent));
     const [clips,setClips]=useState(!liveAvailable);
     const [mode, setMode] = useState('');
+    useEffect(()=>{
+        onSource(mode==='tab' && clips ? 'clips' : mode);
+        return ()=>onSource('');
+    },[mode,clips,onSource]);
+    useEffect(()=>{
+        if(held?.kind!=='hold') return;
+        const timeout=setTimeout(()=>{
+            filter.current.fragment=null;
+            setHeld(prev=>prev===held?{...prev,kind:'skip',reason:'Incomplete question'}:prev);
+        },6500);
+        return ()=>clearTimeout(timeout);
+    },[held]);
     const [partial, setPartial] = useState('');
     const [auto, setAuto] = useState(false);
     const [error, setError] = useState('');
@@ -19,7 +34,7 @@ export default function SpeechInput({socket, connected, busy, ask, draft, setDra
     latest.current = {auto, draft, ask, image, busy, vocabulary, glossary};
 
     useEffect(()=>{
-        if (!queued.length || !auto || !connected || busy || draft || image || !mode) return;
+        if (replyListening || !queued.length || !auto || !connected || busy || draft || image || !mode) return;
         const timer=setTimeout(()=>{
             if (!capture.current || !latest.current.auto || latest.current.image || latest.current.draft) return;
             if (latest.current.ask(queued[0],null,'voice')) {
@@ -28,11 +43,12 @@ export default function SpeechInput({socket, connected, busy, ask, draft, setDra
             }
         },Math.max(0,lastSent.current+1600-Date.now()));
         return ()=>clearTimeout(timer);
-    },[queued,auto,connected,busy,draft,image,mode]);
+    },[queued,auto,connected,busy,draft,image,mode,replyListening]);
 
     const stop = useCallback((message = '') => {
         const current = capture.current;
         capture.current = null;
+        filter.current={};
         const remainder = current?.closeMic?.();
         if (remainder) change((latest.current.draft + ' ' + correctSpeech(remainder,latest.current.vocabulary,latest.current.glossary)).trim());
         current?.abort();
@@ -46,6 +62,7 @@ export default function SpeechInput({socket, connected, busy, ask, draft, setDra
         if (mode) { stop(); return; }
         const c = new AbortController();
         capture.current = c;
+        filter.current={}; setHeld(null);
         setMode(kind); setError('');
         const commit = text => {
             if (!text || c.signal.aborted) return;
@@ -53,7 +70,15 @@ export default function SpeechInput({socket, connected, busy, ask, draft, setDra
             const corrected = correctSpeech(text,current.vocabulary,current.glossary);
             if (!corrected) return;
             if (current.auto && !current.image && !current.draft && corrected.length<=5000) {
-                setQueued(q=>[...q,corrected]);
+                const result=routeCaption(corrected,filter.current);
+                filter.current.fragment=result.fragment;
+                if(result.kind!=='ask' || result.text.length>5000){
+                    setHeld(result.text.length>5000?{...result,kind:'skip',reason:'Too long'}:result);
+                    return;
+                }
+                filter.current.last=result.last;
+                setHeld(null);
+                setQueued(q=>[...q,result.text]);
             } else {
                 const question=(current.draft+' '+corrected).trim();
                 setOriginal(corrected===text ? null : {before:(current.draft+' '+text).trim(),after:question});
@@ -104,26 +129,36 @@ export default function SpeechInput({socket, connected, busy, ask, draft, setDra
     }
     return <div className="card composer">
         <div className="row spread"><h2>Question</h2>
-            <label className="row small"><input type="checkbox" checked={auto} onChange={e=>setAuto(e.target.checked)}/> Auto-answer</label>
+            <label className="row small"><input type="checkbox" checked={auto} onChange={e=>{filter.current={};setAuto(e.target.checked);}}/> Auto-answer</label>
         </div>
         <div className="row wrap">
-            <button className={'pill '+(mode==='mic'?'record':'')} onClick={()=>listen('mic')} disabled={mode==='tab'}>
+            <button className={'pill '+(mode==='mic'?'record':'')} onClick={()=>listen('mic')} disabled={mode==='tab'||replyListening}>
                 {mode==='mic'?<Square/>:<Mic/>}{mode==='mic'?'Stop mic':'Microphone'}
             </button>
-            <button className={'pill '+(mode==='tab'?'record':'')} onClick={()=>listen('tab')} disabled={!connected || mode==='mic'}>
+            <button className={'pill '+(mode==='tab'?'record':'')} onClick={()=>listen('tab')} disabled={!connected || mode==='mic' || (replyListening && mode!=='tab')}>
                 {mode==='tab'?<Square/>:<AudioLines/>}{mode==='tab'?'Stop sharing':'Tab audio'}
             </button>
         </div>
         {liveAvailable && <label className="row small"><input type="checkbox" checked={clips} disabled={Boolean(mode)} onChange={e=>setClips(e.target.checked)}/> Use Gemini audio clips for tab sharing</label>}
         <p className="fine">Use with permission. {clips ? 'Your browser handles the mic. Tab audio goes to Gemini in short clips.' : 'Live captions use your browser’s speech service.'} Choose a tab and enable audio sharing.</p>
+        {auto && <p className="fine">Auto-answer listens for questions and skips small talk. Use tab audio for the interviewer. A shared microphone can pick up both voices.</p>}
+        {held && <div className="caption-review">
+            <div className="row spread wrap"><span className="eyebrow">{held.reason}</span>
+                <button className="link" onClick={()=>{filter.current.fragment=null;setHeld(null);}}>Dismiss</button>
+            </div>
+            <p>{held.text}</p>
+            <button className="link" onClick={()=>{change((draft+' '+held.text).trim());setHeld(null);filter.current={};setAuto(false);}}>Edit as question</button>
+        </div>}
         {queued.length>0 && <div className="notice">
             <div className="row spread wrap"><strong>{queued.length} waiting</strong>
                 <button className="link" onClick={()=>{change([draft,...queued].filter(Boolean).join(' '));setQueued([]);setAuto(false);}}>Edit instead</button>
-                <button className="link" onClick={()=>setQueued([])}>Discard</button>
+                <button className="link" onClick={()=>{setQueued([]);filter.current={};}}>Discard</button>
             </div>
             <p className="small">{queued[0]}</p>
         </div>}
-        {mode && <div className="listening" role="status">{partial || (mode==='mic'?'Listening to microphone…':'Waiting for shared audio…')}</div>}
+        {mode && <div className="listening" role="status">
+            <div className="eyebrow mb-1">{mode==='mic'?'Question mic':clips?'Tab audio · clips':'Tab audio · live'}</div>
+            {partial || (mode==='mic'?'Listening for a question…':'Waiting for shared audio…')}</div>}
         <textarea rows={5} aria-label="Interview question" value={draft} maxLength={5000}
             onPaste={e=>{const p=[...e.clipboardData.files].find(f=>f.type.startsWith('image/'));if(p){e.preventDefault();attach(p);}}}
             onChange={e=>change(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();submit();}}}
@@ -134,7 +169,7 @@ export default function SpeechInput({socket, connected, busy, ask, draft, setDra
         <div className="row wrap">
             <button className="pill" onClick={()=>file.current.click()}><Paperclip/> Attach</button>
             <button className="pill" onClick={screenshot}><Monitor/> Capture</button>
-            <button className="pill main ml-auto" disabled={busy||!connected||(!draft.trim()&&!image)||draft.length>5000} onClick={submit}>{busy?'Thinking…':'Answer'} <ArrowUp/></button>
+            <button className="pill main ml-auto" disabled={busy||replyListening||!connected||(!draft.trim()&&!image)||draft.length>5000} onClick={submit}>{busy?'Thinking…':'Answer'} <ArrowUp/></button>
         </div>
         {draft.length>5000 && <p role="alert">Trim the question to 5,000 characters.</p>}
         {error && <p role="alert">{error}</p>}

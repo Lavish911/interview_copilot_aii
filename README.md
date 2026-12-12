@@ -29,7 +29,7 @@ The [answer panel](client/src/components/SuggestionPanel.jsx) distinguishes thre
 1. **Index the document.** The [uploader](client/src/components/ResumeUploader.jsx) accepts pasted text or a file. The [Express server](server/server.js) parses PDF, DOCX, TXT and Markdown, with a 5 MB file limit. Image transcription requires a vision provider.
 2. **Find related passages.** The [retrieval engine](server/rag_engine.js) splits text into overlapping chunks, removes duplicates and stores embeddings by session. At question time it ranks that session’s passages by cosine similarity.
 3. **Generate the answer.** For text questions, the [AI engine](server/ai_engine.js) tries configured OpenAI and Gemini providers in that order, then falls back to the built-in library. Image prompts use the Gemini path. Embedding selection is separate from answer generation.
-4. **Show the evidence.** The [workspace](client/src/App.jsx) sends a `question` event. OpenAI and Gemini can stream `answerChunk` events. The server sends `rag:contextUsed` with the retrieval status and `answer` with the final text. Up to four recent turns help the server interpret follow-ups.
+4. **Show the evidence.** The [workspace](client/src/App.jsx) sends a `question` event. OpenAI and Gemini can stream `answerChunk` events. The server sends `rag:contextUsed` with the retrieval status and `answer` with the final text. The server keeps up to 80 short text exchanges in memory per connection. It sends the latest four and up to two matching older exchanges for follow-ups. Clearing the conversation, disconnecting or removing a document clears this context.
 
 ## Practice modes
 
@@ -44,6 +44,13 @@ The [answer panel](client/src/components/SuggestionPanel.jsx) distinguishes thre
 In **Settings**, choose **Conversational** and **Concise**. Add two or three sentences under **How I speak** to guide phrasing. The example is saved in this browser and shared with the answer provider. Use invented details and avoid names or confidential content. Add tricky product names under **Extra spellings**. For automatic answers, check **Auto-answer** before speaking. New questions wait while an answer is streaming. Use **Edit instead** to review queued text.
 
 Live voice requests try a faster model for concise replies and can retrieve strong word matches directly from indexed passages. Other queries still use embeddings. Lexical hits have no cosine score. The default answer length is a preference, and code or detailed requests can take more space.
+
+### Rehearse and review
+
+1. Start **Copilot**. Use **Tab audio** to listen to a consenting practice partner, or **Microphone** to dictate questions yourself. Enable **Auto-answer** to filter small talk, repeated captions and incomplete sentences. This is a local heuristic, strongest in English. Select **Edit as question** to recover a skipped caption.
+2. After a suggestion appears, enter your own version in **My answer**. For microphone dictation, stop live question captions first or use the Gemini tab clips option. Question capture and reply dictation are separate controls. This does not identify individual speakers sharing one audio source.
+3. In **Review**, edit any reply and select **Get feedback**. Gemini receives the most recent eight nonempty replies and matching questions, limited to 1,500 and 550 characters per entry respectively. Without replies, **Build plan** sends just the latest questions. Copilot suggestions are excluded. Only request a debrief for material you can share.
+4. **Export** includes your replies, suggestions and current debrief. These stay in this tab until you clear or reload it. Your browser's speech service may process dictated audio while listening.
 
 ## Run locally
 

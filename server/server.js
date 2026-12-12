@@ -1,4 +1,4 @@
-import { resumeTerms, audioPart, rememberTurn, retrievalQuery, resumeFallback, practiceFallback } from './studio.js';
+import { clearTurns, debriefInput, debriefPrompt, parseDebrief, resumeTerms, audioPart, rememberTurn, retrievalQuery, resumeFallback, practiceFallback } from './studio.js';
 import express from 'express';
 import { createServer } from 'http';
 import { Server } from 'socket.io';
@@ -182,6 +182,7 @@ const ipRateLimits = new Map();
 const socketConcurrentMap = new Map();
 
 const OPERATION_LIMITS = {
+    debrief: { cooldownMs: 5000, maxConcurrent: 1 },
     transcribe: { cooldownMs: 1400, maxConcurrent: 1 },
     question: { cooldownMs: 1500, maxConcurrent: 1 },
     analyzeScreen: { cooldownMs: 2000, maxConcurrent: 1 },
@@ -281,7 +282,7 @@ app.get('/health', (req, res) => {
     const health = aiEngine.getProviderHealth();
     res.json({
         status: 'ok',
-        studioVersion: 4,
+        studioVersion: 5,
         uptime: Math.floor(process.uptime()),
         providers: {
             openai: {
@@ -372,6 +373,7 @@ io.on('connection', (socket) => {
             socket.emit('error', 'Resume text too long (max 50,000 characters)');
             return;
         }
+        if(session.resume) clearTurns(session);
         session.resume = resumeText;
         socket.emit('resumeConfirmed', "Resume received.");
 
@@ -437,6 +439,7 @@ io.on('connection', (socket) => {
             });
 
             if (docType === 'resume' && text.trim().length > 0) {
+                if(session.resume) clearTurns(session);
                 session.resume = text.slice(0, 50000);
                 socket.emit('resumeConfirmed', "Resume received.");
             }
@@ -457,7 +460,7 @@ io.on('connection', (socket) => {
             return;
         }
         const deleted = ragEngine.deleteDocument(socket.id, docId);
-        if (deleted) session.context = [];
+        if (deleted) clearTurns(session);
         const remainingDocs = ragEngine.listDocuments(socket.id);
         if (!remainingDocs.some(d => d.docType === 'resume')) {
             session.resume = ''; session.analysis = null; session.coverLetter = '';
@@ -494,7 +497,32 @@ io.on('connection', (socket) => {
         socket.emit('settingsConfirmed', "Context updated.");
     });
 
-    socket.on('clearConversation', () => { session.context = []; });
+    socket.on('clearConversation', () => { clearTurns(session); });
+    socket.on('practice:debrief', async (input,reply)=>{
+        if(typeof reply!=='function') return;
+        const items=debriefInput(input);
+        if(!items.length) return reply({error:'Add a question to review first.'});
+        const check=checkRateLimit(socket,'debrief');
+        if(!check.allowed) return reply({error:check.message});
+        const controller=new AbortController();
+        const abort=()=>controller.abort();
+        const timer=setTimeout(abort,26000);
+        socket.once('disconnect',abort);
+        try {
+            const result=await aiEngine.cascadeGemini([debriefPrompt(items,session.settings.language)],{
+                signal:controller.signal,requestId:crypto.randomUUID(),timeoutMs:10000
+            });
+            const report=parseDebrief((await result.response).text());
+            if(socket.connected) reply({report});
+        }catch{
+            if(socket.connected) reply({error:'AI feedback is unavailable right now. Your replies are still in this tab. Try again shortly.'});
+        }finally{
+            clearTimeout(timer);
+            socket.off('disconnect',abort);
+            releaseRateLimit(socket.id,'debrief');
+        }
+    });
+
     socket.on('transcribeAudio', async (pcm, reply) => {
         if (typeof reply !== 'function') return;
         const audio = audioPart(pcm);
@@ -932,6 +960,7 @@ app.post('/api/upload-resume', (req, res, next) => {
                     requestId
                 });
                 if (sessions.has(ownerId) && docType === 'resume') {
+                    if (sessions.get(ownerId).resume) clearTurns(sessions.get(ownerId));
                     sessions.get(ownerId).resume = extracted.text.slice(0, 50000);
                 }
                 const targetSocket = io.sockets.sockets.get(ownerId);
@@ -1030,6 +1059,7 @@ app.post('/api/rag/documents', (req, res, next) => {
         });
 
         if (docType === 'resume' && sessions.has(ownerId)) {
+            if (sessions.get(ownerId).resume) clearTurns(sessions.get(ownerId));
             sessions.get(ownerId).resume = text.slice(0, 50000);
         }
 
@@ -1065,6 +1095,7 @@ app.delete('/api/rag/documents/:docId', (req, res) => {
         return res.status(404).json({ success: false, code: 'DOCUMENT_NOT_FOUND', error: 'Document not found or not owned by this session.' });
     }
 
+    if(sessions.has(ownerId)) clearTurns(sessions.get(ownerId));
     const remainingDocs = ragEngine.listDocuments(ownerId);
     if (sessions.has(ownerId) && !remainingDocs.some(d => d.docType === 'resume')) {
         sessions.get(ownerId).resume = "";

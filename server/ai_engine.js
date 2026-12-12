@@ -784,7 +784,7 @@ export class AIEngine {
 
         const cleanedTranscript = options?.verbatim ? transcript.trim() : normalizeSpeechQuery(transcript || "");
 
-        const conversation = contextPrompt(session || {});
+        const conversation = contextPrompt(session || {},cleanedTranscript);
         const groundedPrompt = hasRetrievedChunks
             ? buildGroundedRAGPrompt({
                 question: cleanedTranscript || transcript,

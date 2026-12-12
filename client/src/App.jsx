@@ -6,6 +6,7 @@ import Dashboard from './components/Dashboard';
 const MockInterviewUI = lazy(() => import('./components/MockInterview_UI'));
 const ResumeAnalyzer = lazy(() => import('./components/ResumeAnalyzer'));
 const CodeEditor = lazy(() => import('./components/CodeEditor'));
+import MyAnswer from './components/MyAnswer';
 import Analytics from './components/Analytics';
 import ToneSettings from './components/ToneSettings';
 import SpeechInput from './components/SpeechInput';
@@ -67,6 +68,10 @@ export default function App() {
     const [draft,setDraft] = useState('');
     const [active,setActive] = useState(null);
     const [turns,setTurns] = useState([]);
+    const [source,setSource]=useState('');
+    const [replyListening,setReplyListening]=useState(false);
+    const [debrief,setDebrief]=useState(null);
+    const [captureKey,resetCapture]=useState(0);
     const [busy,setBusy] = useState(false);
     const [error,setError] = useState('');
     const [isStealth,setIsStealth] = useState(false);
@@ -144,6 +149,7 @@ export default function App() {
                 if(!pending.current) return;
                 if (!answer?.trim()) return fail('Empty response. Please retry.');
                 const {question,ctx,at} = pending.current;
+                setDebrief(null);
                 const turn={question,answer,ctx,at};
                 setActive(turn);
                 setTurns(prev=>[turn,...prev].slice(0,80));
@@ -163,9 +169,14 @@ export default function App() {
         };
     },[]);
 
+    function saveReply(at,text,append=false){
+        setTurns(list=>list.map(t=>t.at===at?{...t,reply:append?((t.reply||'')+' '+text).trim():text}:t));
+        setDebrief(null);
+    }
+
     function ask(text, image, inputMode='edited') {
         const question=text.trim();
-        if(!socket.connected || pending.current || !question || question.length>5000) return false;
+        if(replyListening || !socket.connected || pending.current || !question || question.length>5000) return false;
         const at=Date.now();
         const timer=setTimeout(()=>{
             if (pending.current?.at!==at) return;
@@ -183,15 +194,17 @@ export default function App() {
 
     function clear() {
         if(pending.current || !window.confirm('Clear the conversation and follow-up context? Indexed documents stay available.')) return;
+        resetCapture(k=>k+1);setDebrief(null);
         setActive(null); setDraft(''); setTurns([]); setError('');
         if(socket.connected) socket.emit('clearConversation');
     }
 
     function download() {
         const txt=turns.slice().reverse().map(t=>[
-            new Date(t.at).toLocaleString(), 'Q. '+t.question,t.answer,
+            new Date(t.at).toLocaleString(), 'Question · '+t.question,'Copilot suggestion · '+t.answer,
+            ...(t.reply?['My answer · '+t.reply]:[]),
             ...(t.ctx?.sources||[]).map(s=>'Source · '+s.filename+(s.pageNumber?' p. '+s.pageNumber:''))
-        ].join('\n\n')).join('\n\n---\n\n');
+        ].join('\n\n')).join('\n\n---\n\n') + (debrief?'\n\nSession debrief\n'+[debrief.takeaway,debrief.focus,debrief.exercise].join('\n\n'):'');
         const link=document.createElement('a');
         link.href=URL.createObjectURL(new Blob([txt],{type:'text/plain'}));
         link.download='interview-'+new Date().toISOString().slice(0,10)+'.txt';
@@ -240,7 +253,7 @@ export default function App() {
                         <div className="live-grid">
                             <div className="stack">
                                 <button onClick={setup} className="row spread card profile-link"><span>{prefs.role} · {prefs.language}</span><Settings/></button>
-                                <SpeechInput {...{socket,connected,ask,busy,draft,setDraft,vocabulary}} glossary={prefs.glossary} language={languages[prefs.language]||'en-US'}/>
+                                <SpeechInput key={captureKey} onSource={setSource} replyListening={replyListening} {...{socket,connected,ask,busy,draft,setDraft,vocabulary}} glossary={prefs.glossary} language={languages[prefs.language]||'en-US'}/>
                             </div>
                             <div className="stack min-w-0">
                                 {active && <div className="asked">{active.question}</div>}
@@ -248,8 +261,10 @@ export default function App() {
                                     onPopOut={isStealth?closeFloat:openStealthPip} ragContext={active?.ctx} documentsCount={docs.length} onManageDocs={openDocs}/>
                                 {active?.answer && !busy && <div className="row wrap">
                                     {['Give a concrete example','Make that shorter','Explain the trade-offs'].map(q=>
-                                        <button key={q} className="pill" disabled={!connected} onClick={()=>ask(q)}>{q}</button>)}
+                                        <button key={q} className="pill" disabled={!connected||replyListening} onClick={()=>ask(q)}>{q}</button>)}
                                 </div>}
+                                {!busy && turns[0]?.at===active?.at && active && <MyAnswer key={active.at} turn={turns[0]} {...{connected,source,vocabulary}}
+                                    language={languages[prefs.language]||'en-US'} glossary={prefs.glossary} onReply={saveReply} onListening={setReplyListening}/>}
                             </div>
                         </div>
                         {turns.length>0 && <button className="pill mt-5" onClick={()=>navigate('analytics')}>Review conversation · {turns.length}</button>}
@@ -257,7 +272,7 @@ export default function App() {
                     {tab==='mock' && <MockInterviewUI socket={socket} seed={mockSeed} connected={connected} glossary={prefs.glossary} vocabulary={vocabulary} language={languages[prefs.language]} onExit={()=>navigate('dashboard')}/>}
                     {tab==='code' && <div className="shell"><CodeEditor onReview={code=>navigate('copilot','Review this JavaScript solution. Explain complexity, edge cases and a test to add.\n'+code)}/></div>}
                     {tab==='resume' && <ResumeAnalyzer socket={socket} apiBaseUrl={API_BASE_URL} onExit={()=>navigate('dashboard')}/>}
-                    {tab==='analytics' && <Analytics {...{turns,sessionButtons,navigate}}/>}
+                    {tab==='analytics' && <Analytics {...{turns,sessionButtons,navigate,socket,connected,debrief,setDebrief,saveReply,busy}}/>}
                 </Suspense>
             </main>
         </div>

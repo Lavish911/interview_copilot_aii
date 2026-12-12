@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { correctSpeech } from '../client/src/lib/dictation.js';
 import { supportsTabCaptions } from '../client/src/lib/capture.js';
 import { RAGEngine } from '../server/rag_engine.js';
-import { resumeTerms, rememberTurn, retrievalQuery, contextPrompt, audioPart, practiceFallback, resumeFallback } from '../server/studio.js';
+import {routeCaption} from '../client/src/lib/questions.js';
+import {clearTurns, earlierMatches, parseDebrief, debriefInput, debriefPrompt, resumeTerms, rememberTurn, retrievalQuery, contextPrompt, audioPart, practiceFallback, resumeFallback } from '../server/studio.js';
 import { createSegmenter, microphone } from '../client/src/lib/capture.js';
 import { AIEngine, normalizeSpeechQuery } from '../server/ai_engine.js';
 
@@ -159,4 +160,76 @@ test('style preferences reach both grounded and general answers, without rewriti
     await engine.generateAnswer('Why?',null,profile,'voice',null,{ragContext:{chunks:[{filename:'note',text:'Used Node.js'}]}});
     assert.match(requests[1][0],/I like keeping it simple/);
     assert.match(requests[1][0],/one short paragraph/);
+});
+
+test('auto-answer skips small talk, audio checks and statements',()=>{
+    for(const phrase of ['OK','Thanks for that.','How are you today?', 'Good morning, how are you?',
+        'Can you hear me now?', 'Is my screen visible?', 'Am I audible?', 'Does that make sense?',
+        'I use Redis all the time.', 'Let me think for a moment.', 'I did that in my last job.']){
+        assert.equal(routeCaption(phrase).kind,'skip',phrase);
+    }
+});
+
+test('prompts, brief follow-ups and multilingual questions survive filtering',()=>{
+    for(const phrase of ['Why?', 'Why not', 'How so', 'Time complexity', 'What about retries',
+        'Tell me about yourself', 'How did you solve that', 'Okay, describe a recent project',
+        'Walk me through your resume', 'Implement a queue using two stacks',
+        'So I was wondering if you could explain SQL', 'The question is why should we hire you',
+        'What are closures?', 'What would you do', 'आपने क्या किया', 'Explique la récursion', '¿Qué es SQL?']){
+        assert.equal(routeCaption(phrase).kind,'ask',phrase);
+    }
+});
+
+test('incomplete prompts join across final speech events and expire',()=>{
+    for(const [left,right] of [['How would you','design a cache'],['Tell me about','a difficult bug'],
+        ['What is the difference between','HTTP and HTTPS'],['Have you ever','worked with Kubernetes'],
+        ['Could you explain','how Redis stores keys']]){
+        const first=routeCaption(left,{},100);
+        assert.equal(first.kind,'hold',left);
+        const next=routeCaption(right,first,2400);
+        assert.equal(next.kind,'ask');
+        assert.equal(next.text,left+' '+right);
+        assert.equal(routeCaption('Explain closures',first,9000).text,'Explain closures');
+    }
+});
+
+test('caption duplicates are filtered locally without blocking intentional repeats later',()=>{
+    const a=routeCaption('Explain React hooks?',{},1000);
+    assert.equal(routeCaption('Okay, explain react hooks',a,4000).kind,'skip');
+    assert.equal(routeCaption('Explain React hooks',a,12000).kind,'ask');
+    assert.equal(routeCaption('Explain React hooks',{},4500).kind,'ask');
+});
+
+test('older relevant turns can be recalled without leaking unrelated conversations',()=>{
+    const s={context:[]};
+    rememberTurn(s,'Explain the MapleFlow cache','Retries lasted 47 hours.');
+    for(let i=0;i<12;i++) rememberTurn(s,'Interview example '+i,'Some other subject');
+    assert.match(contextPrompt(s,'Back to MapleFlow'),/47 hours/);
+    assert.doesNotMatch(contextPrompt(s,'Explain JavaScript closures'),/47 hours/);
+    assert.equal(earlierMatches(s,'What was my first question?')[0].question,'Explain the MapleFlow cache');
+    assert.doesNotMatch(contextPrompt({context:[]},'Back to MapleFlow'),/47 hours/);
+    for(let i=0;i<100;i++) rememberTurn(s,'Other topic '+i,'Answer');
+    assert.equal(s.context.length+s.earlier.length,80);
+    clearTurns(s);
+    assert.deepEqual(s.earlier,[]);
+    assert.deepEqual(s.context,[]);
+});
+
+test('debrief accepts only bounded question and candidate text and excludes AI answers',()=>{
+    const t={question:'Design a cache',reply:'Use Redis',answer:'Private suggestion',ctx:{sources:['notes']}};
+    const items=debriefInput([null,t,{},'hello']);
+    assert.deepEqual(items,[{question:t.question,reply:t.reply}]);
+    assert.doesNotMatch(debriefPrompt(items,'English'),/Private suggestion|notes/);
+    assert.match(debriefPrompt(debriefInput([{question:t.question}]),'English'),/no candidate replies/);
+    const capped=debriefInput(Array(20).fill({question:'q'.repeat(900),reply:'r'.repeat(5000)}));
+    assert.equal(capped.length,8);
+    assert.equal(capped[0].reply.length,1500);
+    assert.equal(capped[0].question.length,550);
+});
+
+test('debrief validates structured output and rejects missing fields',()=>{
+    const valid={takeaway:'Clear example.',focus:'Name a trade-off.',exercise:'Try again.'};
+    assert.deepEqual(parseDebrief(JSON.stringify({...valid,score:95})),valid);
+    assert.throws(()=>parseDebrief('{}'));
+    assert.throws(()=>parseDebrief('not JSON'));
 });
