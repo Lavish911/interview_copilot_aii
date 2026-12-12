@@ -82,8 +82,46 @@ export async function referencePage(plan,signal,request=fetch) {
         if(!res.ok) return null;
         const page=await res.json();
         if(page.type!=='standard'||typeof page.extract!=='string'||page.extract.length<60) return null;
-        const excerpt=page.extract.slice(0,1800);
+        let excerpt=page.extract.slice(0,1800);
         if(!/\b(company|business|multinational|group|software|enterprise|platform|organization|organisation|corporation|bank|service|firm|manufacturer|brand|startup|technology)\b/i.test(excerpt)) return null;
+        // The summary rarely names actual products. Prefer the relevant article section.
+        try{
+            const params=new URLSearchParams({action:'query',prop:'extracts',explaintext:'1',exchars:'10000',titles:String(page.title||name),format:'json',formatversion:'2',redirects:'1'});
+            const full=await request('https://en.wikipedia.org/w/api.php?'+params,{
+                signal:signal?AbortSignal.any([signal,deadline]):deadline,
+                headers:{'User-Agent':'InterviewCopilot/1.0 (https://github.com/Lavish911/interview_copilot_aii)'}
+            });
+            const body=full.ok?(await full.json()).query?.pages?.[0]?.extract:'';
+            if(body){
+                const sections=body.split(/\n(?=== )/);
+                const focus=sections.filter(part=>/^== [^\n]*(?:products|services|business|operations|platforms)/i.test(part)).join('\n');
+                excerpt+='\n'+(focus||body.slice(excerpt.length)).slice(0,3400);
+            }
+        }catch{ /* The public overview is still valid. */ }
         return {excerpt,title:'Wikipedia · '+String(page.title||name).slice(0,120),url:'https://en.wikipedia.org/wiki/'+slug};
+    }catch{return null;}
+}
+
+const packages={
+    react:'react', 'next.js':'next', vue:'vue', angular:'@angular/core', express:'express',
+    typescript:'typescript', vite:'vite', npm:'npm', 'react native':'react-native', 'tailwind css':'tailwindcss'
+};
+
+export async function releasePage(question,signal,request=fetch){
+    if(!/\b(?:version|release|lts)\b/i.test(question)||!/\b(?:latest|stable|current|newest|lts)\b/i.test(question)) return null;
+    const value=question.toLowerCase().replace(/\bnode ?js\b/g,'node.js').replace(/\bnext ?js\b/g,'next.js');
+    const choices=['node.js',...Object.keys(packages)].filter(x=>value.includes(x) && !(x==='react' && value.includes('react native')));
+    if(choices.length!==1 || signal?.aborted)return null;
+    const name=choices[0],node=name==='node.js';
+    const url=node?'https://nodejs.org/dist/index.json':'https://registry.npmjs.org/'+encodeURIComponent(packages[name])+'/latest';
+    const deadline=AbortSignal.timeout(3500);
+    try{
+        const res=await request(url,{signal:signal?AbortSignal.any([signal,deadline]):deadline,redirect:'error'});
+        if(!res.ok)return null;
+        const data=await res.json();
+        const item=node?data.find(x=>/^v\d+\.\d+\.\d+$/.test(x.version) && (!/\blts\b/i.test(value)||x.lts)):data;
+        if(!item || !/^v?\d+\.\d+\.\d+$/.test(item.version))return null;
+        return {title:node?'Node.js releases':'npm · '+packages[name],url,
+            excerpt:JSON.stringify({package:name,version:item.version,releaseDate:item.date,lts:item.lts,channel:node?'Official release index, excluding prereleases':'latest tag on npm'})};
     }catch{return null;}
 }

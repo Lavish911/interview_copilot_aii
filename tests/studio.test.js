@@ -1,4 +1,4 @@
-import {referencePage,webPlan,webPrompt,webEvidence,wantsExperience} from '../server/web.js';
+import {releasePage,referencePage,webPlan,webPrompt,webEvidence,wantsExperience} from '../server/web.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { correctSpeech } from '../client/src/lib/dictation.js';
@@ -283,7 +283,7 @@ test('web tool uses search and does not pass an ungrounded completion off as res
         }};
     }
     const engine=new AIEngine({GoogleGenAIClass:Fake,geminiKeys:['AIza'+'b'.repeat(35)]});
-    const plan=webPlan('What is the latest Node.js version?');
+    const plan=webPlan('What are the latest industry trends?');
     assert.equal(await engine.searchPublic(plan),null);
     grounded=true;
     assert.equal((await engine.searchPublic(plan)).text,'A fact');
@@ -307,8 +307,21 @@ test('company fallback is restricted to a fixed reference host and stable questi
     assert.match(calls[0],/^https:\/\/en\.wikipedia\.org\/api\/rest_v1\/page\/summary\/Test_Company$/);
     assert.equal(await referencePage(webPlan('Who is our CEO?',state),null,request),null);
     assert.equal(await referencePage({...plan,company:'//fake.example'},null,request),null);
-    assert.equal(calls.length,1);
+    assert.equal(calls.length,2);
     const follow=webPlan('What about their main products?',{webTopic:plan});
     assert.equal(follow.topic,'Test Company');
     assert.equal(webPlan('Make that shorter',{webTopic:plan},'always'),null);
+});
+
+test('primary release lookup excludes previews, respects LTS and never fetches unrecognized packages',async()=>{
+    const calls=[];
+    const request=async url=>{
+        calls.push(url);
+        return {ok:true,json:async()=>url.includes('nodejs.org')?[{version:'v20.0.1-alpha'},{version:'v19.0.0',lts:false},{version:'v18.9.1',lts:'Demo'}]:{version:'2.3.4'}};
+    };
+    assert.match((await releasePage('latest Node.js version?',null,request)).excerpt,/v19.0.0/);
+    assert.match((await releasePage('latest Node JS LTS?',null,request)).excerpt,/v18.9.1/);
+    assert.match((await releasePage('latest React version?',null,request)).excerpt,/2.3.4/);
+    assert.equal(await releasePage('latest custom package version?',null,request),null);
+    assert.equal(calls.length,3);
 });
