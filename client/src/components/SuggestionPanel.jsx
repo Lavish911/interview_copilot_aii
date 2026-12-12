@@ -14,8 +14,9 @@ const SuggestionPanel = ({
     const [copied, setCopied] = useState(false);
     const [showSources, setShowSources] = useState(true);
 
-    const copyAnswer = () => {
-        navigator.clipboard.writeText(suggestions || '');
+    const copyAnswer = async () => {
+        try { await navigator.clipboard.writeText(suggestions || ''); }
+        catch { toast('Clipboard unavailable. Select the answer to copy it.', 'error'); return; }
         setCopied(true);
         toast('Answer copied to clipboard', 'success');
         setTimeout(() => setCopied(false), 1500);
@@ -26,10 +27,10 @@ const SuggestionPanel = ({
 
     return (
         <div className="h-full card p-5 flex flex-col">
-            <div className="flex justify-between items-start gap-2 pb-3 mb-4 border-b" style={{ borderColor: 'var(--border)' }}>
+            <div className="flex flex-wrap justify-between items-start gap-2 pb-3 mb-4 border-b" style={{ borderColor: 'var(--border)' }}>
                 <div>
                     <div className="flex items-center gap-2 flex-wrap">
-                        <h2 className="text-[13px] font-semibold tracking-tight">AI Answer</h2>
+                        <h2 className="text-[13px] font-semibold tracking-tight">Suggested answer</h2>
                         {suggestions && ragContext && (
                             isGrounded ? (
                                 <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-emerald-500 flex items-center gap-1">
@@ -45,15 +46,15 @@ const SuggestionPanel = ({
                                 </span>
                             ) : ragContext.status === 'OFFLINE_FALLBACK' ? (
                                 <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/25 text-amber-500">
-                                    Offline Engine · Not document-grounded
+                                    Practice library · No sources
                                 </span>
-                            ) : null
+                            ) : <span className="fine">{ragContext.status==='EMBEDDING_ERROR'?'Document search unavailable':'General answer'}</span>
                         )}
                     </div>
                     <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
                         {documentsCount > 0
-                            ? `RAG active (${documentsCount} ${documentsCount === 1 ? 'document' : 'documents'} indexed) · Streams in real time`
-                            : 'Streams in real time · Upload a resume or doc to enable RAG grounding'}
+                            ? `${documentsCount} indexed · ${ragContext?.provider||"Check the sources below"}`
+                            : 'Add notes to get answers with sources'}
                     </span>
                 </div>
 
@@ -63,7 +64,7 @@ const SuggestionPanel = ({
                             onClick={onManageDocs}
                             className="px-2.5 py-1.5 rounded-lg border text-xs font-medium flex items-center gap-1.5 transition-colors hover:opacity-80"
                             style={{ borderColor: 'var(--border)', color: 'var(--text-muted)' }}
-                            title="Manage RAG Knowledge Base Documents"
+                            title="Manage documents"
                         >
                             <BookOpen size={14} />
                             <span className="hidden sm:inline">Docs ({documentsCount})</span>
@@ -96,8 +97,9 @@ const SuggestionPanel = ({
                 {suggestions ? (
                     <>
                         <div className="prose prose-sm max-w-none" style={{ color: 'var(--text)' }}>
-                            <ReactMarkdown
+                            <ReactMarkdown skipHtml
                                 components={{
+                                img: () => null,
                                     h1: ({ ...props }) => <h1 className="text-[15px] font-semibold mt-4 mb-2" style={{ color: 'var(--text)' }} {...props} />,
                                     h2: ({ ...props }) => <h2 className="text-[14px] font-semibold mt-4 mb-2" style={{ color: 'var(--text)' }} {...props} />,
                                     h3: ({ ...props }) => <h3 className="text-[13px] font-medium mt-3 mb-1" style={{ color: 'var(--text)' }} {...props} />,
@@ -128,7 +130,7 @@ const SuggestionPanel = ({
                             </ReactMarkdown>
                         </div>
 
-                        {/* Retrieved Source Citations Section */}
+                        {/* Source passages Section */}
                         {isGrounded && (
                             <div className="mt-4 pt-4 border-t" style={{ borderColor: 'var(--border)' }}>
                                 <button
@@ -139,7 +141,7 @@ const SuggestionPanel = ({
                                 >
                                     <span className="flex items-center gap-1.5">
                                         <FileText size={13} className="text-emerald-500" />
-                                        Retrieved Source Citations ({sources.length})
+                                        Source passages ({sources.length})
                                     </span>
                                     {showSources ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
                                 </button>
@@ -202,7 +204,7 @@ const SuggestionPanel = ({
                         <p className="text-xs mt-1 max-w-xs" style={{ color: 'var(--text-muted)' }}>
                             {documentsCount > 0
                                 ? `Speak or type an interview question. Answers will automatically retrieve relevant passages from your ${documentsCount} indexed document(s).`
-                                : 'Speak or type a question, or upload your resume & notes to enable RAG document-grounded answers.'}
+                                : 'Ask a question here. Add a résumé or project notes to see which passages informed the answer.'}
                         </p>
                     </div>
                 )}

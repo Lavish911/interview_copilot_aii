@@ -1,6 +1,6 @@
 # Interview Copilot AI
 
-Practice an interview question, then check which parts of your notes the answer used. The React workspace supports typed and spoken questions, mock interviews, résumé feedback and coding exercises. A Node.js server handles document retrieval, provider selection and Socket.IO responses.
+Pick a question from the practice bank, dictate your own or share audio from a browser tab. Ask follow-ups, compare answers with passages from your notes and export the conversation. The React workspace also includes mock interviews, résumé review and a JavaScript lab. A Node.js server handles retrieval and streams answers over Socket.IO.
 
 **[Open the app](https://interview-copilot-aii.vercel.app/)** · [Backend health](https://interview-copilot-aii.onrender.com/health) · [Run locally](#run-locally) · [Tests](#tests)
 
@@ -8,13 +8,13 @@ Practice an interview question, then check which parts of your notes the answer 
 
 Open **Copilot** and ask “How would you explain an idempotent API?” to try a general question. For document-based practice, use a server with an embedding provider configured.
 
-1. Open **Docs & RAG**, choose **Technical Doc** and paste this fictional project note.
+1. Open **Docs**, choose **Technical Doc** and paste this fictional project note.
 
    > Our booking API accepts an idempotency key. If the same request arrives twice, we return the original reservation ID. We keep the key for 24 hours.
 
-2. Select **Index Technical Doc into RAG**. Wait for the document to appear in the active session.
+2. Select **Add Technical Doc**. Wait for the document to appear in the active session.
 3. Return to **Copilot** and ask “How long does our booking API keep an idempotency key?”
-4. Look for **24 hours** and expand **Retrieved Source Citations**. Compare the excerpt with the answer. A passage match shows what the model received. It cannot verify every generated claim.
+4. Look for **24 hours** and expand **Source passages**. Compare the excerpt with the answer. A passage match shows what the model received. It cannot verify every generated claim.
 
 The [answer panel](client/src/components/SuggestionPanel.jsx) distinguishes three cases.
 
@@ -22,16 +22,22 @@ The [answer panel](client/src/components/SuggestionPanel.jsx) distinguishes thre
 | --- | --- |
 | Grounded in N passages | The online model received matching passages. You can inspect filenames, excerpt text and similarity scores. |
 | General AI | The online model answered without a matching passage. |
-| Offline Engine | The server used its built-in answer library. This path cannot answer from uploaded notes. |
+| Practice library | The server used its built-in answer library. This path cannot answer from uploaded notes. |
 
 ## How a question travels through the app
 
 1. **Index the document.** The [uploader](client/src/components/ResumeUploader.jsx) accepts pasted text or a file. The [Express server](server/server.js) parses PDF, DOCX, TXT and Markdown, with a 5 MB file limit. Image transcription requires a vision provider.
 2. **Find related passages.** The [retrieval engine](server/rag_engine.js) splits text into overlapping chunks, removes duplicates and stores embeddings by session. At question time it ranks that session’s passages by cosine similarity.
 3. **Generate the answer.** For text questions, the [AI engine](server/ai_engine.js) tries configured OpenAI and Gemini providers in that order, then falls back to the built-in library. Image prompts use the Gemini path. Embedding selection is separate from answer generation.
-4. **Show the evidence.** [SpeechInput](client/src/components/SpeechInput.jsx) sends a `question` event. Gemini can stream `answerChunk` events while it generates text. The server sends `rag:contextUsed` with the retrieval status and `answer` with the final text. The OpenAI path returns a complete answer.
+4. **Show the evidence.** The [workspace](client/src/App.jsx) sends a `question` event. OpenAI and Gemini can stream `answerChunk` events. The server sends `rag:contextUsed` with the retrieval status and `answer` with the final text. Up to four recent turns help the server interpret follow-ups.
 
-The workspace also includes [mock interviews](client/src/components/MockInterview_UI.jsx), [résumé analysis](client/src/components/ResumeAnalyzer.jsx), [coding practice](client/src/components/CodeEditor.jsx), [speech analytics](client/src/components/Analytics.jsx) and [optional screen context](client/src/components/ScreenWatcher.jsx). Voice and screen features depend on browser support and permission.
+## Practice modes
+
+- **Home** has 20 searchable prompts. Start a mock with a prompt or bring it into Copilot.
+- **Copilot** accepts text, microphone dictation, shared tab audio and screenshots. Type or edit the draft before sending. Auto-answer is off by default and only submits new speech when the draft is empty, no image is attached and the previous request has finished.
+- **Mock** offers timed answers, dictation, feedback, retries and follow-ups. AI scores are practice estimates. When AI scoring is unavailable, the app gives a basic check and leaves the score blank.
+- **Résumé** compares a résumé with a target role and job description. **Code** runs JavaScript in a browser worker and can bring code into Copilot for review.
+- **Review** shows the last 80 answers in this tab. Export before reloading. Clear removes the conversation and follow-up context while keeping indexed documents. Saving mock feedback and answers in this browser is optional and limited to 50 entries.
 
 ## Run locally
 
@@ -75,6 +81,8 @@ curl http://localhost:3000/api/rag/query \
 
 ## Data handling
 
+Use audio only with everyone's permission and where assistance is allowed. Microphone dictation uses browser speech recognition, which may rely on an external service. For tab audio, use a supported desktop browser on HTTPS or localhost, select a tab and enable audio sharing. The [capture module](client/src/lib/capture.js) sends short audio clips through the server to Gemini. Tab video is not sent with the audio. Attach or capture a screenshot separately and explicitly submit it with Answer or Enter.
+
 Use fictional or redacted material for practice. Configured providers can receive questions, document text, retrieved passages and images. Server-side session IDs separate working sets. The HTTP API accepts a client-supplied session ID, so this mechanism alone cannot authenticate a user.
 
 The default index lives in memory. Disconnecting a socket clears its document scope. Standalone HTTP sessions have no socket disconnect event. Remove a document with `DELETE /api/rag/documents/:docId` using its original session ID. Setting `RAG_VECTOR_STORE_PATH` writes snapshots to disk that can include document text and vectors.
@@ -88,7 +96,8 @@ Run these from the repository root. The live system checks are separate and can 
 | `npm run test:unit` | [Provider validation, errors and retries](tests/ai_engine.test.js) |
 | `npm run test:rag` | [Chunking, ranking, citations, document lifecycle and fallback behavior](tests/rag_engine.test.js) |
 | `npm run test:isolation` | [Two simultaneous clients and their session state](tests/isolation_two_client.js) |
-| `npm run test:all` | The three suites above |
+| `npm run test:studio` | [Follow-ups, audio, dictation and practice fallbacks](tests/studio.test.js) |
+| `npm run test:all` | The four suites above |
 | `npm run test:system` | [End-to-end checks](tests/system_verify.js) for server health, document upload, retrieval, the socket connection and interview workflows |
 
 [MIT license](https://opensource.org/licenses/MIT)

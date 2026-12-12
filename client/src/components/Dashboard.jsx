@@ -1,104 +1,68 @@
-import React, { useState, useEffect } from 'react';
-import { loadLocal, STORAGE_KEYS } from '../lib/storage';
+import {useState} from 'react';
+import {ArrowUpRight, ArrowRight, Mic, FileText, SlidersHorizontal, Plus, Headphones, Braces, Search} from 'lucide-react';
 
-const Dashboard = ({ onStartMock, onStartCopilot, onNavigate }) => {
-    const [history, setHistory] = useState([]);
-    const [ats, setAts] = useState(null);
-    const [greeting, setGreeting] = useState('Hello');
+const bank = [
+    ['Behavioral','Tell me about a decision you made with incomplete information.'],
+    ['Backend','How would you prevent a retried API request from creating two invoices?'],
+    ['AI & ML','How would you measure whether a retrieval system finds useful evidence?'],
+    ['Frontend','How would you diagnose a React page that slows down as you type?'],
+    ['System design','Design an appointment service that prevents double booking.'],
+    ['Behavioral','Walk me through a project failure and the change you made afterward.'],
+    ['Backend','When would you choose optimistic locking over a database lock?'],
+    ['AI & ML','Why might a model with high accuracy fail on rare events?'],
+    ['Frontend','How do you make a complex form accessible by keyboard?'],
+    ['System design','Design an image upload pipeline that can recover from worker failures.'],
+    ['Behavioral','Tell me about a technical disagreement with a teammate.'],
+    ['Backend','What is the trade-off between adding an index and increasing write throughput?'],
+    ['AI & ML','How do you detect data leakage before deploying a model?'],
+    ['Frontend','What belongs in a server component and what belongs in the browser?'],
+    ['System design','How would you keep a chat application responsive during a traffic spike?'],
+    ['Behavioral','Explain your strongest project to a customer with no engineering background.'],
+    ['Backend','How would you isolate tenants in a shared database?'],
+    ['AI & ML','How would you evaluate a chatbot when several answers could be correct?'],
+    ['Frontend','What causes a stale closure and how can you avoid one?'],
+    ['System design','Design a rate limiter for a public API used across regions.'],
+];
 
-    useEffect(() => {
-        const h = new Date().getHours();
-        setGreeting(h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening');
-        const refresh = () => {
-            setHistory(loadLocal(STORAGE_KEYS.mockHistory, []));
-            setAts(loadLocal(STORAGE_KEYS.atsScore, null));
-        };
-        refresh();
-        window.addEventListener('storage', refresh);
-        return () => window.removeEventListener('storage', refresh);
-    }, []);
+function Soundprint() {
+    return <svg className="soundprint" viewBox="0 0 440 250" aria-hidden="true">
+        {Array.from({length:48},(_,i)=>{
+            const y=12+i*4.85, phase=i/47;
+            return <path key={i} fill="none" stroke={i%6===0?'#ffd694':'#a7e5ce'} strokeWidth="1.1"
+                d={'M0 '+y+' C95 '+y+' 126 '+(265-240*phase)+' 205 '+(170-120*phase)+' S292 '+(245*phase-35)+' 350 '+(145-52*phase)+' S423 '+y+' 470 '+y}/>;
+        })}
+    </svg>
+}
 
-    const count = history.length;
-    const avg = count ? (history.reduce((s, h) => s + (Number(h.score) || 0), 0) / count).toFixed(1) : '—';
-    const best = count ? Math.max(...history.map(h => Number(h.score) || 0)) : '—';
-
-    return (
-        <div className="p-6 md:p-8 max-w-[960px] mx-auto w-full">
-            <div className="cluely-hero p-7 md:p-8 mb-6">
-                <div className="text-[11px] font-medium tracking-wide uppercase" style={{ color: 'var(--text-faint)' }}>Prep Studio</div>
-                <h1 className="mt-2 text-[28px] md:text-[32px] font-semibold tracking-tight leading-tight">
-                    {greeting}. <span style={{ color: 'var(--text-muted)' }}>Ace your next interview.</span>
-                </h1>
-                <p className="mt-2 text-[13px] leading-relaxed max-w-xl" style={{ color: 'var(--text-muted)' }}>
-                    Practice speaking, fix your resume, run code, and track progress. Everything stays in your browser.
-                </p>
-                <div className="mt-5 flex gap-3">
-                    <button onClick={onStartCopilot} className="px-4 py-2.5 rounded-lg bg-[#0A0A0A] dark:bg-white text-white dark:text-black text-[13px] font-medium">
-                        Start Copilot
-                    </button>
-                    <button onClick={onStartMock} className="px-4 py-2.5 rounded-lg border text-[13px] font-medium" style={{ borderColor: 'var(--border)', color: 'var(--text)' }}>
-                        Mock Interview
-                    </button>
-                </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
-                {[
-                    { id: 'copilot', t: 'Live Copilot', d: 'Speak or share screen. Get the answer instantly.', a: onStartCopilot },
-                    { id: 'mock', t: 'Mock Interview', d: 'Practice with AI and get scored feedback.', a: onStartMock },
-                    { id: 'resume', t: 'Resume Studio', d: 'ATS score, fixes, and cover letter.', a: () => onNavigate?.('resume') },
-                    { id: 'code', t: 'Code Lab', d: 'Write and run JavaScript safely.', a: () => onNavigate?.('code') },
-                ].map(f => (
-                    <button key={f.id} onClick={f.a} className="card card-hover p-5 text-left">
-                        <div className="text-[13px] font-semibold">{f.t}</div>
-                        <div className="text-[13px] mt-1 leading-relaxed" style={{ color: 'var(--text-muted)' }}>{f.d}</div>
-                        <div className="mt-3 text-xs font-medium" style={{ color: 'var(--text-faint)' }}>Open →</div>
-                    </button>
-                ))}
-            </div>
-
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
-                {[
-                    { l: 'Sessions', v: count, s: 'all time' },
-                    { l: 'Avg score', v: avg, s: '/ 10' },
-                    { l: 'Best', v: best, s: '/ 10' },
-                    { l: 'Resume', v: ats ? `${ats.score}%` : '—', s: 'match' },
-                ].map(item => (
-                    <div key={item.l} className="card p-4">
-                        <div className="text-[11px] font-medium uppercase tracking-wide" style={{ color: 'var(--text-faint)' }}>{item.l}</div>
-                        <div className="mt-2 flex items-baseline gap-1">
-                            <span className="text-xl font-semibold">{item.v}</span>
-                            <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{item.s}</span>
-                        </div>
-                    </div>
-                ))}
-            </div>
-
-            <div className="card p-5 mb-6">
-                <div className="text-[11px] font-medium uppercase tracking-wide mb-3" style={{ color: 'var(--text-faint)' }}>How it works</div>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-[13px]">
-                    <div><span className="font-semibold">1. Add context</span><div style={{ color: 'var(--text-muted)' }}>Upload resume, set role in Settings.</div></div>
-                    <div><span className="font-semibold">2. Practice</span><div style={{ color: 'var(--text-muted)' }}>Use Copilot or Mock out loud.</div></div>
-                    <div><span className="font-semibold">3. Improve</span><div style={{ color: 'var(--text-muted)' }}>Track Insights, re-run ATS to 90+.</div></div>
-                </div>
-            </div>
-
-            {count > 0 && (
-                <div className="card p-5">
-                    <div className="text-[11px] font-medium uppercase tracking-wide mb-3" style={{ color: 'var(--text-faint)' }}>Recent</div>
-                    <div className="space-y-2">
-                        {[...history].reverse().slice(0, 4).map((h, i) => (
-                            <div key={i} className="flex items-center gap-3 rounded-lg border px-3 py-2.5" style={{ borderColor: 'var(--border)', background: 'var(--surface-2)' }}>
-                                <span className="w-7 h-7 rounded-full bg-[#0A0A0A] dark:bg-white text-white dark:text-black flex items-center justify-center text-xs font-semibold">{h.score ?? '—'}</span>
-                                <span className="flex-1 truncate text-[13px]">{h.question}</span>
-                                <span className="text-xs" style={{ color: 'var(--text-faint)' }}>{new Date(h.at).toLocaleDateString()}</span>
-                            </div>
-                        ))}
-                    </div>
-                </div>
-            )}
+export default function Dashboard({navigate,setup,prefs,openDocs,docs,turns}) {
+    const [group,filter]=useState('All');
+    const [query,search]=useState('');
+    const [all,expand]=useState(false);
+    const matches=bank.filter(([tag,q])=>(group==='All'||group===tag)&&(q+' '+tag).toLowerCase().includes(query.toLowerCase().trim()));
+    return <div className="shell home">
+        <div className="row spread wrap mb-5"><h1>Practice room</h1><button onClick={setup} className="pill"><SlidersHorizontal/>{prefs.role.slice(0,32)}</button></div>
+        <section className="hero">
+            <Soundprint/>
+            <div className="eyebrow">Live interview copilot</div>
+            <h2>Find the words.<br/><em>Make them yours.</em></h2>
+            <p>Ask a question out loud or type it in. Build an answer around your own experience and check the sources.</p>
+            <div className="row wrap"><button onClick={()=>navigate('copilot')} className="pill start"><Mic/>{turns.length?'Resume session':'Start session'} <ArrowRight/></button>
+            <button onClick={openDocs} className="pill inverse"><Plus/>{docs.length?docs.length+' documents':'Add résumé or notes'}</button></div>
+        </section>
+        <div className="waypoints">
+            {[[Headphones,'Mock interview','Answer out loud and get feedback.','mock'],[FileText,'Résumé review','Check your fit against a job description.','resume'],[Braces,'Code lab','Run JavaScript and review your approach.','code']].map(([Icon,label,detail,key])=>
+                <button key={key} className="card waypoint" onClick={()=>navigate(key)}><div className="row spread"><span className="stamp"><Icon/></span><ArrowUpRight/></div><h3>{label}</h3><p>{detail}</p></button>)}
         </div>
-    );
-};
-
-export default Dashboard;
+        <section>
+            <div className="row spread wrap"><h2 className="section-title">Question bank</h2><label className="search row"><Search/><input type="search" aria-label="Search questions" placeholder="Search questions" value={query} onChange={e=>search(e.target.value)}/></label></div>
+            <div className="row wrap my-4">{['All',...new Set(bank.map(([tag])=>tag))].map(g=><button key={g} aria-pressed={g===group} className={'pill '+(g===group?'main':'')} onClick={()=>{filter(g);expand(false);}}>{g}</button>)}</div>
+            <div className="card list">
+                {matches.slice(0,all?bank.length:5).map(([tag,q])=><div key={q} className="bank-row"><div><div className="eyebrow">{tag}</div>{q}</div><div className="row">
+                    <button className="link" onClick={()=>navigate('copilot',q)}>Ask copilot</button>
+                    <button className="pill" onClick={()=>navigate('mock',q)}>Practice</button></div></div>)}
+                {!matches.length && <p className="p-5">No matching questions. Try another topic or clear your search.</p>}
+            </div>
+            {matches.length>5 && <button className="link my-5" onClick={()=>expand(!all)}>{all?'Show fewer':'Show all '+matches.length+' questions'}</button>}
+        </section>
+    </div>
+}

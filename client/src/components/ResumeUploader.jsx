@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { FileText, Trash2, RefreshCw, Upload, CheckCircle2, AlertCircle, BookOpen } from 'lucide-react';
 import { toast } from './Toaster';
 
@@ -15,6 +15,18 @@ const ResumeUploader = ({ socket, apiBaseUrl, documents = [], onClose }) => {
     const [docFilename, setDocFilename] = useState("");
     const [docType, setDocType] = useState("resume");
     const [uploading, setUploading] = useState(false);
+    const submitted = useRef(null);
+    useEffect(() => {
+        if (!uploading) return;
+        const cancel = () => {
+            submitted.current = null;
+            setUploading(false);
+            setStatus({ type: 'error', text: 'Could not confirm indexing. Check the document list before retrying.' });
+        };
+        const timer = setTimeout(cancel, 60000);
+        socket.on('disconnect', cancel);
+        return () => { clearTimeout(timer); socket.off('disconnect', cancel); };
+    }, [uploading, socket]);
     const [status, setStatus] = useState(null); // { type: 'info' | 'success' | 'error', text: string }
     const [reindexingId, setReindexingId] = useState(null);
 
@@ -31,12 +43,19 @@ const ResumeUploader = ({ socket, apiBaseUrl, documents = [], onClose }) => {
             } else if (payload.status === 'indexed') {
                 setUploading(false);
                 const doc = payload.document;
+                const paste = submitted.current;
+                if (paste && paste.filename === doc?.filename) {
+                    setDocText(value => value === paste.text ? '' : value);
+                    setDocFilename(value => value === paste.name ? '' : value);
+                }
+                submitted.current = null;
                 setStatus({
                     type: 'success',
                     text: `Indexed "${doc?.filename || 'Document'}" — ${doc?.chunkCount || 1} chunk(s) (${doc?.embeddingModel || 'semantic vectors'})`
                 });
                 toast(`Indexed ${doc?.filename || 'document'} (${doc?.chunkCount || 1} chunks)`, 'success');
             } else if (payload.status === 'error') {
+                submitted.current = null;
                 setUploading(false);
                 setStatus({
                     type: 'error',
@@ -77,6 +96,7 @@ const ResumeUploader = ({ socket, apiBaseUrl, documents = [], onClose }) => {
                 headers: {
                     'x-session-id': socket.id
                 },
+                signal: AbortSignal.timeout(58000),
                 body: formData
             });
             const data = await res.json();
@@ -103,6 +123,10 @@ const ResumeUploader = ({ socket, apiBaseUrl, documents = [], onClose }) => {
 
     const handlePasteSubmit = (e) => {
         e.preventDefault();
+        if (!socket.connected || docText.length > 50000) {
+            setStatus({type:'error', text: socket.connected ? 'Paste up to 50,000 characters.' : 'Wait for the connection, then try again.'});
+            return;
+        }
         if (docText.trim().length < 15) {
             setStatus({ type: 'error', text: 'Please enter at least 15 characters of text to index.' });
             return;
@@ -119,23 +143,12 @@ const ResumeUploader = ({ socket, apiBaseUrl, documents = [], onClose }) => {
         const filename = docFilename.trim() || defaultName;
         setUploading(true);
 
-        if (docType === 'resume') {
-            socket.emit('updateResume', docText);
-        } else {
-            socket.emit('rag:uploadDocument', {
-                filename,
-                docType,
-                text: docText,
-                replaceExistingType: false
-            });
-        }
-        setDocText("");
-        setDocFilename("");
+        submitted.current = {filename, name:docFilename, text:docText};
+        socket.emit('rag:uploadDocument', {filename, docType, text:docText, replaceExistingType:docType === 'resume'});
     };
 
-    const handleDelete = (docId, filename) => {
+    const handleDelete = (docId) => {
         socket.emit('rag:deleteDocument', { docId });
-        toast(`Removed "${filename}" from RAG index`, 'info');
     };
 
     const handleReindex = (docId) => {
@@ -153,7 +166,7 @@ const ResumeUploader = ({ socket, apiBaseUrl, documents = [], onClose }) => {
                     <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2.5">
                             <BookOpen size={18} />
-                            <h2 className="text-lg font-semibold">RAG Knowledge Base & Resume</h2>
+                            <h2 className="text-lg font-semibold">Session documents</h2>
                         </div>
                         <button
                             onClick={onClose}
@@ -238,7 +251,7 @@ const ResumeUploader = ({ socket, apiBaseUrl, documents = [], onClose }) => {
                             disabled={uploading || docText.trim().length < 15}
                             className="w-full py-2.5 rounded-lg bg-[#0A0A0A] dark:bg-white text-white dark:text-black text-xs font-medium disabled:opacity-40 transition-opacity"
                         >
-                            {uploading ? 'Indexing & Embedding…' : `Index ${DOC_TYPE_LABELS[docType]} into RAG`}
+                            {uploading ? 'Indexing & Embedding…' : `Add ${DOC_TYPE_LABELS[docType]}`}
                         </button>
                     </form>
 
@@ -315,7 +328,7 @@ const ResumeUploader = ({ socket, apiBaseUrl, documents = [], onClose }) => {
                                             </button>
                                             <button
                                                 type="button"
-                                                onClick={() => handleDelete(doc.docId, doc.filename)}
+                                                onClick={() => handleDelete(doc.docId)}
                                                 title="Delete document from RAG index"
                                                 className="p-1.5 rounded-lg border hover:bg-red-500/10 hover:text-red-500 transition-colors"
                                                 style={{ borderColor: 'var(--border)', color: 'var(--text-muted)' }}
@@ -332,7 +345,7 @@ const ResumeUploader = ({ socket, apiBaseUrl, documents = [], onClose }) => {
 
                 <div className="p-4 border-t flex items-center justify-between shrink-0" style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}>
                     <span className="text-[11px]" style={{ color: 'var(--text-faint)' }}>
-                        Vectors are automatically purged when your session disconnects.
+                        Document text is processed by AI providers. Remove sensitive details first. The session index clears on disconnect.
                     </span>
                     <button
                         type="button"

@@ -222,11 +222,11 @@ export function buildGroundedRAGPrompt({
         return `[Source ${idx + 1}: ${metaParts.join(' | ')}]\n${sanitizeRetrievedText(item.text)}`;
     }).join('\n\n---\n\n');
 
-    return `You are a real human candidate interviewing live for a ${role} position at ${company}.
+    return `Draft a practice answer for a candidate interviewing for a ${role} position at ${company}.
 Tone: ${tone}, ${detailLevel}.
 
 HUMANIZED CONVERSATIONAL STYLE & SPEECH-TO-TEXT INTENT RULES:
-1. SOUND LIKE A REAL PERSON TALKING, NOT AN AI: Speak naturally in first-person ("I", "my", "in my recent project") as if you are answering the interviewer face-to-face. Write the exact conversational words the candidate can say out loud right now.
+1. Never invent personal experiences or metrics. Speak naturally in first-person ("I", "my", "in my recent project") as if you are answering the interviewer face-to-face. Write the exact conversational words the candidate can say out loud right now.
 2. NO ROBOTIC AI FORMATTING: Never start with AI filler ("Certainly!", "Great question!", "Here is an answer:"). Avoid stiff textbook headings (like "### Introduction", "### Structure", "Present / Past / Future") or academic inline tags like "[Source 1]" inside your spoken sentences (the UI already displays source citation cards below your answer).
 3. SMART SPEECH-TO-TEXT INTENT RECOVERY: The INTERVIEW QUESTION below comes from live microphone speech recognition and may contain misheard homophones, phonetic typos, or extra conversational words. Automatically infer the real technical or behavioral interview question intended for a ${role} at ${company} using the candidate's background, and answer that relevant question directly without mentioning transcription errors.
 4. NATURAL INTERACTIVE FLOW: Start with a warm, confident 2–3 sentence spoken hook that directly answers the question, weave in specific projects, metrics, or skills from your documents naturally, and keep paragraphs short and easy to glance at while speaking.

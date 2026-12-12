@@ -1,82 +1,33 @@
-import React, { useState, useEffect } from 'react';
-import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
+import {useState} from 'react';
+import ReactMarkdown from 'react-markdown';
+import {loadLocal, saveLocal, STORAGE_KEYS} from '../lib/storage';
 
-const Analytics = ({ socket }) => {
-    const [metrics, setMetrics] = useState({ wordCount: 0, fillers: [], pace: 'Waiting…', score: '0' });
-    const [chartData, setChartData] = useState([{ name: 'Start', score: 5 }]);
-    const [totals, setTotals] = useState({ words: 0, fillers: 0, responses: 0, scoreSum: 0 });
-
-    useEffect(() => {
-        if (!socket) return;
-        const onSpeechAnalysis = (data) => {
-            setMetrics(data);
-            setTotals(prev => ({
-                words: prev.words + (data.wordCount || 0),
-                fillers: prev.fillers + (data.fillers?.length || 0),
-                responses: prev.responses + 1,
-                scoreSum: prev.scoreSum + (parseFloat(data.score) || 0)
-            }));
-            setChartData(prev => [
-                ...prev,
-                {
-                    name: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-                    score: parseFloat(data.score) || 0
-                }
-            ].slice(-15));
-        };
-        socket.on('speechAnalysisResult', onSpeechAnalysis);
-        return () => socket.off('speechAnalysisResult', onSpeechAnalysis);
-    }, [socket]);
-
-    const avg = totals.responses ? (totals.scoreSum / totals.responses).toFixed(1) : '—';
-
-    return (
-        <div className="p-6 md:p-8 max-w-[860px] mx-auto w-full">
-            <div className="cluely-hero p-6 mb-6">
-                <div className="text-[11px] tracking-wide uppercase" style={{ color: 'var(--text-faint)' }}>Insights</div>
-                <h2 className="text-xl font-semibold tracking-tight mt-1">How you sound</h2>
-                <p className="text-[13px] mt-1" style={{ color: 'var(--text-muted)' }}>Speak in Copilot to see live feedback.</p>
-            </div>
-
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
-                {[
-                    { l: 'Last score', v: metrics.score, s: '/10' },
-                    { l: 'Average', v: avg, s: `over ${totals.responses}` },
-                    { l: 'Fillers', v: totals.fillers, s: 'total' },
-                    { l: 'Words', v: totals.words, s: 'total' },
-                ].map(item => (
-                    <div key={item.l} className="card p-4">
-                        <div className="text-[11px] tracking-wide uppercase" style={{ color: 'var(--text-faint)' }}>{item.l}</div>
-                        <div className="mt-2 text-xl font-semibold">
-                            {item.v}
-                            <span className="text-xs font-normal ml-1" style={{ color: 'var(--text-muted)' }}>{item.s}</span>
-                        </div>
-                    </div>
-                ))}
-            </div>
-
-            <div className="card p-5">
-                <div className="text-[13px] font-medium mb-4">Clarity over time</div>
-                <div className="h-52">
-                    <ResponsiveContainer width="100%" height="100%">
-                        <AreaChart data={chartData}>
-                            <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-                            <XAxis dataKey="name" stroke="var(--text-faint)" tick={{ fontSize: 10 }} />
-                            <YAxis stroke="var(--text-faint)" domain={[0, 10]} tick={{ fontSize: 10 }} />
-                            <Tooltip contentStyle={{ background: 'var(--surface)', borderColor: 'var(--border)', color: 'var(--text)', borderRadius: 8 }} />
-                            <Area type="monotone" dataKey="score" stroke="var(--text)" fill="var(--text)" fillOpacity={0.12} strokeWidth={2} />
-                        </AreaChart>
-                    </ResponsiveContainer>
-                </div>
-            </div>
-
-            {totals.responses === 0 && (
-                <div className="mt-4 card p-6 text-center text-[13px]" style={{ color: 'var(--text-muted)' }}>
-                    No data yet — turn on the mic in Copilot.
-                </div>
-            )}
+export default function Analytics({turns,sessionButtons,navigate}) {
+    const [mocks,update] = useState(()=>loadLocal(STORAGE_KEYS.mockHistory,[]).slice().reverse());
+    const graded=mocks.filter(x=>Number.isFinite(x.score) && x.live);
+    const mean=graded.length?(graded.reduce((sum,t)=>sum+t.score,0)/graded.length).toFixed(1)+'/10':'—';
+    return <div className="shell review">
+        <div className="row spread wrap"><h1>Session review</h1>{sessionButtons}</div>
+        <div className="waypoints">
+            {[[turns.length,'Copilot answers'],[turns.filter(t=>t.ctx?.grounded).length,'Answers with sources'],[mean,'Average AI mock score']].map(([value,label])=><div key={label} className="card p-5"><h2 className="section-title">{value}</h2><p className="small">{label}</p></div>)}
         </div>
-    );
-};
-
-export default Analytics;
+        <h2 className="section-title">Conversation</h2>
+        <p className="small mb-4">Last 80 answers in this tab. Export before reloading. Your download can contain personal information.</p>
+        {turns.map(t=><details className="card" key={t.at}><summary>{t.question}</summary>
+            <div className="small my-2">{new Date(t.at).toLocaleTimeString()} · {t.ctx?.provider||'Practice library'}</div>
+            <ReactMarkdown>{t.answer}</ReactMarkdown>
+            {t.ctx?.sources?.map(s=><p key={s.chunkId} className="small mt-2">{s.filename} · {s.excerpt}</p>)}
+            <button className="pill mt-4" onClick={()=>navigate('mock',t.question)}>Practice this question</button>
+        </details>)}
+        {!turns.length && <button className="pill" onClick={()=>navigate('copilot')}>Ask your first question</button>}
+        <div className="row spread wrap mt-8 mb-3"><h2 className="section-title">Mock interviews</h2>
+            {mocks.length>0 && <button className="link" onClick={()=>{if(window.confirm('Delete mock history in this browser?')){saveLocal(STORAGE_KEYS.mockHistory,[]);update([]);}}}>Clear mock history</button>}
+        </div>
+        {!mocks.length && <button className="pill" onClick={()=>navigate('mock')}>Start a mock interview</button>}
+        {mocks.map((m,i)=><details className="card" key={i}><summary>{m.question}</summary>
+            <div className="small my-3">{new Date(m.at).toLocaleDateString()} · {m.seconds}s · {m.live?m.score+'/10':'Unscored'}</div>
+            <p>{m.answer}</p><p className="my-3"><strong>Feedback</strong> {m.feedback}</p>
+            <button className="pill" onClick={()=>navigate('mock',m.question)}>Try again</button>
+        </details>)}
+    </div>;
+}

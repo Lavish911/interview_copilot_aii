@@ -8,8 +8,9 @@ function reverseString(s) {
 console.log(reverseString('interview'));
 `;
 
-const CodeEditor = () => {
-    const [code, setCode] = useState(STARTER);
+const CodeEditor = ({onReview}) => {
+    const [code, setCode] = useState(()=>sessionStorage.getItem('ic.code')??STARTER);
+    useEffect(()=>{try { sessionStorage.setItem('ic.code',code); } catch { /* editor remains usable */ }},[code]);
     const [output, setOutput] = useState([]);
     const [running, setRunning] = useState(false);
     const workerRef = useRef(null);
@@ -31,12 +32,13 @@ const CodeEditor = () => {
 
     return (
         <div className="max-w-[960px] mx-auto w-full">
-            <div className="cluely-hero p-6 flex items-center justify-between mb-4">
+            <div className="cluely-hero p-5 flex flex-wrap gap-3 items-center justify-between mb-4">
                 <div>
                     <div className="text-[11px] tracking-wide uppercase" style={{ color:'var(--text-faint)'}}>Code Lab</div>
                     <h2 className="text-[16px] font-semibold mt-1">Try code instantly</h2>
-                    <p className="text-[13px]" style={{ color:'var(--text-muted)'}}>Runs in your browser only.</p>
+                    <p className="text-[13px]" style={{ color:'var(--text-muted)'}}>Run locally or open the code in Copilot to request a review.</p>
                 </div>
+                <button className="pill" onClick={()=>onReview(code)} disabled={!code.trim()}>Review in Copilot</button>
                 <button onClick={handleRun} disabled={running} className="px-4 py-2 rounded-lg bg-[#0A0A0A] dark:bg-white text-white dark:text-black text-[13px] font-medium disabled:opacity-50">
                     {running?'Running…':'Run'}
                 </button>
@@ -45,7 +47,7 @@ const CodeEditor = () => {
             <div className="card overflow-hidden flex flex-col min-h-[480px]">
                 <div className="flex-1 grid grid-cols-1 lg:grid-cols-5 min-h-0">
                     <div className="lg:col-span-3 border-b lg:border-b-0 lg:border-r min-h-[300px]" style={{ borderColor:'var(--border)'}}>
-                        <Editor height="100%" defaultLanguage="javascript" theme="vs-dark" value={code} onChange={(v)=>setCode(v??'')} options={{ minimap:{enabled:false}, fontSize:13, scrollBeyondLastLine:false, padding:{top:12}, automaticLayout:true }} />
+                        <Editor height="440px" defaultLanguage="javascript" theme="vs-dark" value={code} onChange={(v)=>setCode(v??'')} options={{ minimap:{enabled:false}, fontSize:13, scrollBeyondLastLine:false, padding:{top:12}, automaticLayout:true }} />
                     </div>
                     <div className="lg:col-span-2 flex flex-col min-h-[180px]" style={{ background:'var(--surface-2)'}}>
                         <div className="px-4 py-2.5 border-b flex items-center justify-between text-xs" style={{ borderColor:'var(--border)', color:'var(--text-faint)'}}>

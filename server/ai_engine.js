@@ -1,3 +1,4 @@
+import { contextPrompt } from './studio.js';
 import OpenAI from 'openai';
 import { GoogleGenAI } from '@google/genai';
 import { buildGroundedRAGPrompt } from './rag_engine.js';
@@ -70,7 +71,7 @@ export const KNOWLEDGE_BASE = {
     "system design": "When I design a scalable system, I start by estimating read-to-write ratios, throughput, and latency targets. From there, I place stateless application servers behind a load balancer, add a Redis caching layer to absorb hot reads, and partition the database with read replicas or sharding. To keep the system resilient in production, I always include rate limiting, circuit breakers, and idempotent retries.",
     "tell me about yourself": "I'm a software engineer who loves building fast, reliable full-stack applications from end to end. Over my recent projects, I've focused on designing clean React frontends and scalable Node.js and cloud backends, with a strong emphasis on real-world performance and developer experience.\n\nRight now, I'm excited about this role because I enjoy solving high-impact engineering challenges with a collaborative team, and my hands-on experience maps directly to what you're building.",
     "weakness": "Earlier on, I sometimes caught myself spending too much time polishing edge-case architecture before getting early feedback on the core feature. Over the past year, I've become much more intentional about scoping a clean MVP first, shipping iteratively, and letting real metrics guide where we optimize next.",
-    "default": "The way I approach this in practice is by breaking the problem down into clear, maintainable pieces: first making sure the core data flow and edge cases are solid, and then optimizing for performance, scalability, and clean code."
+    "default": "I don’t have a matching practice note for this question. Try a topic like React, SQL, caching or API design, or reconnect for an AI answer."
 };
 
 export const FastEngine = {
@@ -100,7 +101,7 @@ export const FastEngine = {
         }
 
         if (highestScore > 0) return KNOWLEDGE_BASE[bestMatch];
-        if (t.includes("hello") || t.includes("hi")) return "Hey! Glad to be chatting with you today—I'm ready whenever you want to dive into technical or behavioral questions.";
+        if (/\b(hello|hi)\b/.test(t)) return "Hey! Glad to be chatting with you today—I'm ready whenever you want to dive into technical or behavioral questions.";
         if (t.includes("thank")) return "Of course, happy to walk through that! Let me know what we should dive into next.";
         return KNOWLEDGE_BASE["default"];
     },
@@ -114,15 +115,6 @@ export const FastEngine = {
         ];
         return qs[Math.floor(Math.random() * qs.length)];
     },
-    analyzeResume: () => ({
-        score: 85,
-        keywords_missing: ["Kubernetes", "Redis", "Distributed Systems"],
-        summary: "Solid software engineering profile. Highlights strong implementation skills; recommend quantifying production scale.",
-        improvements: [
-            { original: "Built full-stack application", improved: "Architected a high-concurrency full-stack platform serving 15k+ daily active users with 99.9% uptime." },
-            { original: "Improved performance", improved: "Reduced API p99 latency by 42% through query optimization and Redis layer caching." }
-        ]
-    })
 };
 
 export function validateGeminiCredentialFormat(key) {
@@ -447,6 +439,7 @@ export class AIEngine {
                     throw cancelErr;
                 }
                 const chunkText = typeof chunk.text === 'function' ? chunk.text() : (chunk.text || "");
+                if (!chunkText) continue;
                 fullText += chunkText;
                 if (streamCallback(chunkText, isFirst) === false) {
                     attemptAbortController.abort();
@@ -470,6 +463,7 @@ export class AIEngine {
             let failedAllModelsForKey = true;
 
             for (const modelName of this.fallbackModels) {
+                if (options.signal?.aborted) throw new Error("Request cancelled");
                 const startTime = Date.now();
                 try {
                     const ai = new this.GoogleGenAIClass({
@@ -543,6 +537,7 @@ export class AIEngine {
                             throw new Error("UNSUPPORTED_GEMINI_CLIENT: Client does not expose models.generateContent or getGenerativeModel");
                         }
 
+                        if (!responseText.trim()) throw new Error('Empty response');
                         return { responseText, responseCandidates };
                     };
 
@@ -784,6 +779,7 @@ export class AIEngine {
 
         const cleanedTranscript = normalizeSpeechQuery(transcript || "");
 
+        const conversation = contextPrompt(session || {});
         const groundedPrompt = hasRetrievedChunks
             ? buildGroundedRAGPrompt({
                 question: cleanedTranscript || transcript,
@@ -796,12 +792,7 @@ export class AIEngine {
             })
             : null;
 
-        const humanizedSystemInstruction = `You are a real human candidate interviewing live for a ${role} role at ${company}.
-Tone: ${tone}, ${detailLevel}.
-Rules:
-1. Speak naturally in first-person ("I", "my", "in my experience") as if talking directly to the interviewer in a real conversation.
-2. Never use robotic AI openings ("Certainly!", "Great question!", "Here is an answer:") or stiff textbook headers ("### Introduction", "Present / Past / Future").
-3. The input comes from live microphone speech-to-text and may contain misheard words or homophones—infer the intended ${role} interview question and answer it directly and naturally.`;
+        const humanizedSystemInstruction = conversation;
 
         if (this.openaiClient && !image) {
             diagnostics.tier1_openai.attempted = true;
@@ -809,7 +800,7 @@ Rules:
             try {
                 const messages = groundedPrompt
                     ? [
-                        { role: "system", content: "You are a real human candidate in a live interview. Follow all grounding, security, and natural spoken style rules strictly." },
+                        { role: "system", content: conversation },
                         { role: "user", content: groundedPrompt }
                     ]
                     : [
@@ -818,10 +809,19 @@ Rules:
                     ];
 
                 const completion = await this.openaiClient.chat.completions.create(
-                    { messages, model: this.openAIModel },
-                    { timeout: 12000 }
+                    { messages, model: this.openAIModel, stream: Boolean(streamCallback) },
+                    { timeout: 12000, signal: signal || undefined }
                 );
-                const text = completion.choices[0]?.message?.content || "";
+                let text = '';
+                if (streamCallback && completion[Symbol.asyncIterator]) {
+                    for await (const item of completion) {
+                        const delta = item.choices?.[0]?.delta?.content;
+                        if (!delta) continue;
+                        streamCallback(delta, !text);
+                        text += delta;
+                    }
+                } else text = completion.choices[0]?.message?.content || '';
+                if (!text.trim()) throw new Error('Empty response');
                 logProviderAttempt({ requestId, provider: 'openai', model: this.openAIModel, status: 'SUCCESS', durationMs: Date.now() - startTime });
                 diagnostics.tier1_openai.success = true;
                 diagnostics.rag.grounded = hasRetrievedChunks;
@@ -845,7 +845,7 @@ Rules:
             try {
                 let promptParts;
                 if (groundedPrompt) {
-                    promptParts = [groundedPrompt];
+                    promptParts = [conversation, groundedPrompt];
                     if (image) promptParts.push({ inlineData: { data: image.split(',')[1] || image, mimeType: "image/jpeg" } });
                 } else {
                     const resumeSnippet = session.resume ? `\nCANDIDATE RESUME CONTEXT:\n"${session.resume.substring(0, 5000)}"` : "";
@@ -877,7 +877,7 @@ Rules:
         diagnostics.tier3_offline.attempted = true;
         diagnostics.tier3_offline.success = true;
         diagnostics.rag.grounded = false;
-        const offlineText = FastEngine.generateAnswer(transcript);
+        const offlineText = image ? 'Image analysis is unavailable. Paste the question as text or try again when the AI connection returns.' : FastEngine.generateAnswer(transcript);
         logProviderAttempt({ requestId, provider: 'offline', model: 'knowledge_engine', status: 'FALLBACK_SERVED', durationMs: 0 });
 
         return {

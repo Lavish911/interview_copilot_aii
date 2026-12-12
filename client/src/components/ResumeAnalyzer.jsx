@@ -30,9 +30,16 @@ const ResumeAnalyzer = ({ socket, apiBaseUrl, onExit }) => {
     const [status, setStatus] = useState("");
     const [showUploader, setShowUploader] = useState(false);
 
+    useEffect(()=>{
+        if (!loading) return;
+        const timer=setTimeout(()=>{setLoading(false);toast('Review timed out. Please retry.', 'error');},45000);
+        return ()=>clearTimeout(timer);
+    }, [loading]);
+
     const handleFile = async (e) => {
         const file = e.target.files[0];
         if (!file) return;
+        if (!socket.connected) return setStatus('Reconnect before uploading a résumé.');
         setStatus("Reading…");
         const fd = new FormData();
         fd.append('file', file);
@@ -50,7 +57,8 @@ const ResumeAnalyzer = ({ socket, apiBaseUrl, onExit }) => {
                 }
                 const chunksMsg = ragDoc?.chunkCount ? ` · ${ragDoc.chunkCount} RAG chunks` : '';
                 setStatus(`Ready — ${(data.text.length / 1000).toFixed(1)}k chars${chunksMsg}`);
-                toast('Resume synced & indexed into RAG session', 'success');
+                setAnalysis(null); setQuestions([]); setCoverLetter('');
+                toast(ragDoc ? 'Résumé indexed for this session' : 'Text received. Indexing is not confirmed.', 'success');
             } else {
                 setStatus(data.error || 'Failed');
                 toast('Upload failed', 'error');
@@ -70,7 +78,7 @@ const ResumeAnalyzer = ({ socket, apiBaseUrl, onExit }) => {
         const onAnalysisResult = (d) => {
             setAnalysis(d);
             setLoading(false);
-            if (d?.score !== undefined) saveLocal(STORAGE_KEYS.atsScore, d);
+            if (d.providerTier==='gemini_live') saveLocal(STORAGE_KEYS.atsScore, {score:d.score});
         };
         const onCoverLetter = (t) => {
             setCoverLetter(t);
@@ -155,9 +163,9 @@ const ResumeAnalyzer = ({ socket, apiBaseUrl, onExit }) => {
                 <div>
                     {loading ? <div className="skeleton h-40 rounded-xl" /> : !analysis ? (
                         <div className="card p-8 text-center">
-                            <p className="text-[13px]" style={{ color: 'var(--text-muted)' }}>Get your match score.</p>
+                            <p className="text-[13px]" style={{ color: 'var(--text-muted)' }}>Upload a résumé or add it in Docs, then run a practice fit review.</p>
                             <button
-                                onClick={() => { setLoading(true); socket.emit('analyzeResume', { jobDescription }); }}
+                                onClick={() => { if (!socket.connected) return toast('Reconnect to continue.', 'error'); setLoading(true); socket.emit('analyzeResume', { jobDescription }); }}
                                 className="mt-4 px-6 py-2.5 rounded-lg bg-[#0A0A0A] dark:bg-white text-white dark:text-black text-[13px] font-medium"
                             >
                                 Run scan
@@ -166,12 +174,12 @@ const ResumeAnalyzer = ({ socket, apiBaseUrl, onExit }) => {
                     ) : (
                         <div className="space-y-4">
                             <div className="card p-5 flex items-center gap-5">
-                                <ScoreGauge score={analysis.score} />
+                                {analysis.providerTier==='gemini_live' && <ScoreGauge score={analysis.score} />}
                                 <div className="flex-1">
-                                    <div className="text-[11px] tracking-wide uppercase" style={{ color: 'var(--text-faint)' }}>Verdict</div>
+                                    <div className="text-[11px] tracking-wide uppercase" style={{ color: 'var(--text-faint)' }}>{analysis.providerTier==='gemini_live'?'Estimated fit · AI review':'Review status'}</div>
                                     <p className="text-[13px] font-medium mt-1 leading-relaxed">{analysis.summary}</p>
                                     <button
-                                        onClick={() => { setLoading(true); socket.emit('analyzeResume', { jobDescription }); }}
+                                        onClick={() => { if (!socket.connected) return toast('Reconnect to continue.', 'error'); setLoading(true); socket.emit('analyzeResume', { jobDescription }); }}
                                         className="mt-3 text-xs underline"
                                         style={{ color: 'var(--text-muted)' }}
                                     >
@@ -211,7 +219,7 @@ const ResumeAnalyzer = ({ socket, apiBaseUrl, onExit }) => {
                             <button
                                 onClick={() => {
                                     if (!jobDescription.trim()) return toast('Paste job description', 'error');
-                                    setLoading(true);
+                                    if (!socket.connected) return toast('Reconnect to continue.', 'error'); setLoading(true);
                                     socket.emit('generateCoverLetter', { jobDescription });
                                 }}
                                 className="mt-4 px-6 py-2.5 rounded-lg bg-[#0A0A0A] dark:bg-white text-white dark:text-black text-[13px] font-medium"
@@ -237,7 +245,7 @@ const ResumeAnalyzer = ({ socket, apiBaseUrl, onExit }) => {
                 <div>
                     {loading ? <div className="skeleton h-40 rounded-xl" /> : !questions.length ? (
                         <div className="card p-8 text-center">
-                            <button onClick={() => { setLoading(true); socket.emit('predictQuestions'); }} className="px-6 py-2.5 rounded-lg bg-[#0A0A0A] dark:bg-white text-white dark:text-black text-[13px] font-medium">Predict questions</button>
+                            <button onClick={() => { if (!socket.connected) return toast('Reconnect to continue.', 'error'); setLoading(true); socket.emit('predictQuestions'); }} className="px-6 py-2.5 rounded-lg bg-[#0A0A0A] dark:bg-white text-white dark:text-black text-[13px] font-medium">Predict questions</button>
                         </div>
                     ) : (
                         <div className="space-y-2">

@@ -58,7 +58,7 @@ const StealthOverlay = ({ suggestions, onClose, pipWindow, lastTranscript, ragCo
                 <div className="flex items-center gap-2">
                     <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
                     <span className="text-[11px] font-medium tracking-wide" style={{ color: '#EDEDED' }}>
-                        {pipWindow ? 'Hidden • Not on screen share' : 'Stealth • Visible on share'}
+                        {pipWindow ? 'Floating answer' : 'Compact answer'}
                     </span>
                     {isGrounded && (
                         <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
@@ -127,7 +127,7 @@ const StealthOverlay = ({ suggestions, onClose, pipWindow, lastTranscript, ragCo
             </div>
 
             <div className="px-3 py-2 border-t flex items-center justify-between text-[11px] shrink-0" style={{ borderColor: '#1A1A1A', color: '#666' }}>
-                <span>Cluely-style • Hidden from Zoom/Meet/Teams</span>
+                <span>May appear in screen shares</span>
                 {!pipWindow && <span className="hidden sm:inline">Drag header to move</span>}
             </div>
         </div>

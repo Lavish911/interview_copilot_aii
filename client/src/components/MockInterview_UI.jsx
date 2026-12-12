@@ -1,17 +1,47 @@
+import {microphone} from '../lib/capture';
 import React, { useState, useEffect, useRef } from 'react';
 import ReactMarkdown from 'react-markdown';
 import { loadLocal, saveLocal, STORAGE_KEYS } from '../lib/storage';
 import { toast } from './Toaster';
 
-const MockInterviewUI = ({ socket, onExit }) => {
-    const [question, setQuestion] = useState("");
+const MockInterviewUI = ({ socket, onExit, seed, connected, language }) => {
+    const [question, setQuestion] = useState(seed||"");
     const [answer, setAnswer] = useState("");
     const [feedback, setFeedback] = useState(null);
     const [loading, setLoading] = useState(false);
-    const [questionCount, setQuestionCount] = useState(0);
+    const [questionCount, setQuestionCount] = useState(seed?1:0);
     const [elapsed, setElapsed] = useState(0);
     const [, setHistory] = useState(() => loadLocal(STORAGE_KEYS.mockHistory, []));
-    const questionStartRef = useRef(null);
+    const questionStartRef = useRef(seed?Date.now():null);
+    const recorder = useRef(null);
+    const [listening, setListening]=useState(false);
+    const [partial, setPartial]=useState('');
+    const [saveHistory, setSaveHistory]=useState(false);
+    const saveRef = useRef(false);
+    function stop() {
+        const tail = recorder.current?.();
+        if (tail) setAnswer(prev=>(prev+' '+tail).trim().slice(0,5000));
+        recorder.current=null; setListening(false); setPartial('');
+    }
+    function dictate() {
+        if (listening) return stop();
+        window.speechSynthesis?.cancel();
+        try {
+            recorder.current=microphone(language||'en-US', setPartial,
+                text=>setAnswer(prev=>(prev+' '+text).trim().slice(0,5000)),
+                error=>{stop();toast(error,'error');});
+            setListening(true);
+        } catch(e) { toast(e.message,'error'); }
+    }
+    useEffect(()=>()=>{
+        recorder.current?.();
+    },[]);
+    useEffect(()=>{
+        if(!loading) return;
+        const timer=setTimeout(()=>{setLoading(false);toast('Request timed out. Try again.', 'error');},45000);
+        return ()=>clearTimeout(timer);
+    },[loading]);
+    useEffect(()=>{ if(!connected) {setLoading(false);stop();} },[connected]);
     const questionRef = useRef("");
     const answerRef = useRef("");
 
@@ -48,6 +78,7 @@ const MockInterviewUI = ({ socket, onExit }) => {
 
     useEffect(() => {
         const onMockQuestion = (q) => {
+            if (q.startsWith('⏳')) { setLoading(false); return; }
             questionRef.current = q;
             setQuestion(q);
             setFeedback(null);
@@ -61,18 +92,19 @@ const MockInterviewUI = ({ socket, onExit }) => {
 
         const onMockFeedback = (data) => {
             const fb = data || { score: 0, feedback: "Error", betterAnswer: "N/A" };
+            if (!('providerTier' in fb) && fb.score===0) {setLoading(false);toast(fb.feedback,'error');return;}
             setFeedback(fb);
             setLoading(false);
             const seconds = questionStartRef.current ? Math.round((Date.now() - questionStartRef.current) / 1000) : 0;
             const entry = {
                 question: questionRef.current,
                 answer: answerRef.current,
-                score: fb.score,
+                score: fb.score, live: fb.providerTier==='gemini_live',
                 feedback: fb.feedback,
                 at: Date.now(),
                 seconds
             };
-            setHistory(prev => {
+            if (saveRef.current) setHistory(prev => {
                 const next = [...prev, entry].slice(-50);
                 saveLocal(STORAGE_KEYS.mockHistory, next);
                 return next;
@@ -94,7 +126,7 @@ const MockInterviewUI = ({ socket, onExit }) => {
 
     return (
         <div className="p-6 md:p-8 max-w-[860px] mx-auto w-full">
-            <div className="cluely-hero p-6 flex items-start justify-between gap-4 mb-6">
+            <div className="cluely-hero p-6 flex flex-wrap items-start justify-between gap-4 mb-6">
                 <div>
                     <div className="text-[11px] tracking-wide uppercase" style={{ color: 'var(--text-faint)' }}>Mock Interview</div>
                     <h2 className="text-xl font-semibold tracking-tight mt-1">Practice like it's real</h2>
@@ -103,13 +135,15 @@ const MockInterviewUI = ({ socket, onExit }) => {
                 <button onClick={onExit} className="px-3 py-2 rounded-lg border text-xs font-medium" style={{ borderColor: 'var(--border)' }}>Exit</button>
             </div>
 
+            <label className="row small mb-3"><input type="checkbox" checked={saveHistory} onChange={e=>{saveRef.current=e.target.checked;setSaveHistory(e.target.checked);}}/> Save my mock answers and feedback in this browser for Review</label>
+            {!connected && <div className="notice">Waiting for the interview server…</div>}
             {!question ? (
                 <div className="card p-8 text-center">
                     <h3 className="text-[15px] font-semibold">Ready?</h3>
-                    <p className="text-[13px] mt-1" style={{ color: 'var(--text-muted)' }}>One question at a time, tailored to your resume. Get a score and a perfect answer.</p>
+                    <p className="text-[13px] mt-1" style={{ color: 'var(--text-muted)' }}>Practice one question at a time. Add your résumé for personalized prompts. AI feedback includes an example answer when available.</p>
                     <button
                         onClick={() => { setLoading(true); socket.emit('startMockInterview'); }}
-                        disabled={loading}
+                        disabled={loading||!connected}
                         className="mt-5 px-6 py-2.5 rounded-lg bg-[#0A0A0A] dark:bg-white text-white dark:text-black text-[13px] font-medium disabled:opacity-50"
                     >
                         {loading ? 'Getting question…' : 'Start Interview'}
@@ -126,18 +160,21 @@ const MockInterviewUI = ({ socket, onExit }) => {
                     </div>
 
                     <div className="card p-4">
-                        <div className="text-[11px] tracking-wide uppercase mb-2" style={{ color: 'var(--text-faint)' }}>Your answer</div>
-                        <textarea
+                        
+                        <textarea maxLength={5000} readOnly={!!feedback || loading}
                             value={answer}
                             onChange={(e) => setAnswer(e.target.value)}
                             placeholder="Use STAR: Situation, Task, Action, Result."
                             className="w-full h-32 rounded-lg border p-3 text-[13px] leading-relaxed resize-none"
                             style={{ background: 'var(--surface-2)', borderColor: 'var(--border)', color: 'var(--text)' }}
                         />
+                        {!feedback && <div className="row wrap mt-2"><button className="pill" disabled={loading} onClick={dictate}>{listening?'Stop dictation':'Dictate answer'}</button>
+                            <button className="link" disabled={listening} onClick={()=>speakText(question)}>Read question aloud</button>
+                            {partial && <p className="small">{partial}</p>}</div>}
                         {!feedback && (
                             <button
                                 onClick={() => { setLoading(true); socket.emit('submitMockAnswer', { question, answer }); }}
-                                disabled={loading || !answer.trim()}
+                                disabled={loading || !answer.trim() || !connected || listening}
                                 className="mt-3 w-full py-2.5 rounded-lg bg-[#0A0A0A] dark:bg-white text-white dark:text-black text-[13px] font-medium disabled:opacity-50"
                             >
                                 {loading ? 'Scoring…' : 'Submit answer'}
@@ -149,28 +186,30 @@ const MockInterviewUI = ({ socket, onExit }) => {
                         <div className="card p-5">
                             <div className="flex items-center justify-between mb-2">
                                 <span className="text-[13px] font-semibold">Feedback</span>
-                                <span className="w-9 h-9 rounded-full bg-[#0A0A0A] dark:bg-white text-white dark:text-black flex items-center justify-center text-sm font-semibold">{feedback.score}</span>
+                                <span className="w-9 h-9 rounded-full bg-[#0A0A0A] dark:bg-white text-white dark:text-black flex items-center justify-center text-sm font-semibold">{feedback.score??'—'}</span>
                             </div>
                             <p className="text-[13px] leading-relaxed" style={{ color: 'var(--text)' }}>{feedback.feedback}</p>
-                            <div className="mt-3 rounded-lg border p-3" style={{ background: 'var(--surface-2)', borderColor: 'var(--border)' }}>
-                                <div className="text-[11px] tracking-wide uppercase mb-1" style={{ color: 'var(--text-faint)' }}>Perfect answer</div>
+                            {feedback.betterAnswer && <div className="mt-3 rounded-lg border p-3" style={{ background: 'var(--surface-2)', borderColor: 'var(--border)' }}>
+                                <div className="text-[11px] tracking-wide uppercase mb-1" style={{ color: 'var(--text-faint)' }}>Sample answer</div>
                                 <div className="prose prose-sm max-w-none text-[13px]" style={{ color: 'var(--text)' }}>
                                     <ReactMarkdown>{feedback.betterAnswer}</ReactMarkdown>
                                 </div>
                             </div>
-                            <div className="mt-3 flex gap-2">
+                            }
+                            <div className="mt-3 flex flex-wrap gap-2">
+                                <button className="pill" onClick={()=>{setFeedback(null);questionStartRef.current=Date.now();}}>Retry</button>
                                 <button
-                                    onClick={() => { navigator.clipboard.writeText(feedback.betterAnswer || ''); toast('Copied', 'success'); }}
+                                    disabled={!feedback.betterAnswer} onClick={() => { navigator.clipboard.writeText(feedback.betterAnswer || ''); toast('Copied', 'success'); }}
                                     className="px-4 py-2 rounded-lg border text-[13px] font-medium"
                                     style={{ borderColor: 'var(--border)' }}
                                 >
                                     Copy
                                 </button>
                                 <button
-                                    onClick={() => { setFeedback(null); setAnswer(""); setLoading(true); socket.emit('startMockInterview'); }}
+                                    disabled={!connected||loading} onClick={() => { setLoading(true); socket.emit('startMockInterview',{previous: question+' '+answer}); }}
                                     className="flex-1 py-2 rounded-lg bg-[#0A0A0A] dark:bg-white text-white dark:text-black text-[13px] font-medium"
                                 >
-                                    Next question
+                                    Ask follow-up
                                 </button>
                             </div>
                         </div>

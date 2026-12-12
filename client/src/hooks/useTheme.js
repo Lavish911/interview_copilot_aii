@@ -1,16 +1,17 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useLayoutEffect } from 'react';
 
 export function useTheme() {
     const [theme, setTheme] = useState(() => {
-        const saved = localStorage.getItem('ic.theme');
+        let saved;
+        try { saved = localStorage.getItem('ic.theme'); } catch { return 'light'; }
         if (saved === 'light' || saved === 'dark') return saved;
-        return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+        return 'light';
     });
 
-    useEffect(() => {
+    useLayoutEffect(() => {
         document.documentElement.setAttribute('data-theme', theme);
         document.documentElement.classList.toggle('dark', theme === 'dark');
-        localStorage.setItem('ic.theme', theme);
+        try { localStorage.setItem('ic.theme', theme); } catch { /* Storage may be disabled. */ }
     }, [theme]);
 
     return [theme, setTheme];
