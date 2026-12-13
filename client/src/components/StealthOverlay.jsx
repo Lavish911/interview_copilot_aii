@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import ReactMarkdown from 'react-markdown';
 
-const StealthOverlay = ({ suggestions, onClose, pipWindow, lastTranscript, ragContext, onClear }) => {
+const StealthOverlay = ({ turnId, suggestions, onClose, pipWindow, lastTranscript, ragContext, onClear }) => {
     const [opacity, setOpacity] = useState(0.92);
     const [pos, setPos] = useState({ x: 0, y: 0 });
     const [dragging, setDragging] = useState(false);
@@ -86,11 +86,11 @@ const StealthOverlay = ({ suggestions, onClose, pipWindow, lastTranscript, ragCo
 
             {lastTranscript && (
                 <div className="mx-3 mt-3 px-2.5 py-2 rounded-lg border text-xs italic leading-relaxed shrink-0" style={{ background: '#111', borderColor: '#242424', color: '#888', borderLeftColor: '#333', borderLeftWidth: 2 }}>
-                    {lastTranscript}
+                    <div key={turnId} className="turn-question">{lastTranscript}</div>
                 </div>
             )}
 
-            <div className="flex-1 overflow-y-auto p-3 text-[13px] leading-relaxed" style={{ color: '#EDEDED' }}>
+            <div key={turnId} className="flex-1 overflow-y-auto p-3 text-[13px] leading-relaxed" style={{ color: '#EDEDED' }}>
                 {suggestions ? (
                     <ReactMarkdown
                         components={{

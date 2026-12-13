@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, lazy, Suspense } from 'react';
 import io from 'socket.io-client';
 import {Home, Mic, Braces, FileText, BookOpen, Settings, Headphones, Sun, Moon, AudioLines, Download, FileStack, Trash2} from 'lucide-react';
 
@@ -93,6 +93,25 @@ export default function App() {
     const [pipWindow,setPipWindow] = useState(null);
     const pending = useRef(null);
     const content = useRef(null);
+    const controls = useRef(null);
+    const latest = useRef(null);
+    const turnId = active?.at;
+    useLayoutEffect(()=>{
+        if(tab!=='copilot') return;
+        if(error || needsCompany) {
+            content.current?.scrollTo(0,0);
+            return;
+        }
+        if(!turnId) return;
+        // Follow the start of each turn once. Streaming chunks must not interrupt reading.
+        const narrow = window.matchMedia('(max-width: 920px)');
+        function revealTurn() {
+            latest.current?.scrollIntoView({block:'start',behavior:'instant'});
+        }
+        revealTurn();
+        narrow.addEventListener('change',revealTurn);
+        return ()=>narrow.removeEventListener('change',revealTurn);
+    },[tab,turnId,error,needsCompany]);
     const [mockSeed,setMockSeed] = useState('');
     const openStealthPip = useCallback(async () => {
         if ('documentPictureInPicture' in window) {
@@ -260,7 +279,7 @@ export default function App() {
         <Toaster/>
         {modal==='setup' && <ToneSettings socket={socket} languages={Object.keys(languages)} onClose={closeSettings}/>}
         {modal==='docs' && <ResumeUploader socket={socket} documents={docs} apiBaseUrl={API_BASE_URL} onClose={()=>setModal('')}/>}
-        {isStealth && <StealthOverlay suggestions={active?.answer||''} lastTranscript={active?.question||''} ragContext={active?.ctx}
+        {isStealth && <StealthOverlay turnId={turnId} suggestions={active?.answer||''} lastTranscript={active?.question||''} ragContext={active?.ctx}
             pipWindow={pipWindow} onClear={clear} onClose={closeFloat}/>}
         <aside className="rail">
             <button className="brand" onClick={()=>navigate('dashboard')}><span><AudioLines/></span>Interview Copilot</button>
@@ -287,7 +306,8 @@ export default function App() {
                         {!connected && <div className="notice">Waiting for the server. Keep your draft here. Add your documents again after a reconnection.</div>}
                         {error && <div role="alert" className="notice">{error}</div>}
                         <div className="live-grid">
-                            <div className="stack">
+                            <div className="stack" ref={controls}>
+                                {active && <button className="link turn-jump" onClick={()=>latest.current?.scrollIntoView({block:'start'})}>Latest answer ↓</button>}
                                 <button onClick={setup} className="row spread card profile-link"><span>{prefs.role} · {prefs.company==='General Tech'?'Set company':prefs.company}</span><Settings/></button>
                                 {needsCompany && <form className="card composer" onSubmit={useCompany}>
                                     <h2>Which company?</h2>
@@ -301,14 +321,17 @@ export default function App() {
                                 <SpeechInput webMode={webMode} setWebMode={setWebMode} key={captureKey} onSource={setSource} replyListening={replyListening} {...{socket,connected,ask,busy,draft,setDraft,vocabulary}} glossary={prefs.glossary} language={languages[prefs.language]||'en-US'}/>
                             </div>
                             <div className="stack min-w-0">
-                                {active && <div className="asked">{active.question}</div>}
-                                <SuggestionPanel key={active?.at || 'empty'} suggestions={active?.answer||''} loading={busy} searching={active?.searching}
+                                {active && <div key={'question-'+turnId} ref={latest} className="asked">
+                                    <div className="turn-question">{active.question}</div>
+                                    <button className="link turn-jump" onClick={()=>controls.current?.scrollIntoView({block:'start'})}>Controls ↑</button>
+                                </div>}
+                                <SuggestionPanel key={'suggestion-'+turnId} suggestions={active?.answer||''} loading={busy} searching={active?.searching}
                                     onPopOut={desktop?desktop.compact:isStealth?closeFloat:openStealthPip} ragContext={active?.ctx} documentsCount={docs.length} onManageDocs={openDocs}/>
                                 {active?.answer && !busy && <div className="row wrap">
                                     {['Give a concrete example','Make that shorter','Go deeper','Ask me a follow-up'].map(q=>
                                         <button key={q} className="pill" disabled={!connected||replyListening} onClick={()=>ask(q)}>{q}</button>)}
                                 </div>}
-                                {!busy && turns[0]?.at===active?.at && active && <MyAnswer key={active.at} turn={turns[0]} {...{socket,connected,source,vocabulary}}
+                                {!busy && turns[0]?.at===active?.at && active && <MyAnswer key={'reply-'+turnId} turn={turns[0]} {...{socket,connected,source,vocabulary}}
                                     language={languages[prefs.language]||'en-US'} glossary={prefs.glossary} onReply={saveReply} onListening={setReplyListening}/>}
                             </div>
                         </div>

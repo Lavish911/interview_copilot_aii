@@ -147,7 +147,10 @@ main {min-height:0;overflow:auto;flex:1;}
 .bank-row+.bank-row {border-top:1px solid var(--border);}
 .bank-row .eyebrow {margin-bottom:5px;}
 .bank-row .row {flex-shrink:0;gap:18px;}
+/* Keep the browser from anchoring to controls below an incoming answer. */
+main:has(.live-grid) {overflow-anchor:none;container-type:size;}
 .live-grid {display:grid;grid-template-columns:minmax(310px,36%) minmax(0,1fr);gap:18px;align-items:start;}
+.live-grid>.stack:has(.asked) {min-height:calc(100cqh - 10px);}
 .composer {display:grid;gap:13px;padding:18px;}
 .composer h2 {margin:0;}
 .composer input {accent-color:var(--accent);}
@@ -161,6 +164,9 @@ main {min-height:0;overflow:auto;flex:1;}
 .attachment {max-width:140px;max-height:110px;border-radius:6px;}
 .live-grid .stack>.h-full.card {height:auto;min-height:340px;overflow-wrap:anywhere;}
 .live-grid .prose p {font-size:15px;line-height:1.65;}
+.asked {display:flex;align-items:flex-start;justify-content:space-between;gap:12px;scroll-margin-top:10px;}
+.turn-question {min-width:0;max-height:20dvh;overflow:auto;overflow-wrap:anywhere;}
+.turn-jump {display:none;flex:none;}
 .prose ul,.review ul {list-style:disc;padding-left:22px;}
 .prose ol,.review ol {list-style:decimal;padding-left:22px;}
 .prose pre,.review pre {white-space:pre-wrap;overflow-wrap:anywhere;}
@@ -182,6 +188,8 @@ main {min-height:0;overflow:auto;flex:1;}
     .topbar .mobile-mark {display:block;color:var(--accent);}
     .topbar {padding:12px 16px;}
     .live-grid {grid-template-columns:1fr;}
+    .turn-jump {display:block;}
+    .live-grid>.stack:first-child {scroll-margin-top:10px;}
     .live-grid .stack>.h-full.card {min-height:230px;}
 }
 @media(max-width:640px) {
