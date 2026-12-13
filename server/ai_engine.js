@@ -416,7 +416,7 @@ export class AIEngine {
         // Hydrogen has no free Google Search grounding. Never attach the tool
         // to it or to a non-eligible fallback model.
         const key=this.uniqueGeminiKeys.find(k=>validateGeminiCredentialFormat(k).valid && !this.isKeyDead(k));
-        if(key && !release && !signal?.aborted){
+        if(key && !release && !signal?.aborted && !(this.searchRetryAt>Date.now())){
             const controller=new AbortController();
             const abort=()=>controller.abort();
             signal?.addEventListener('abort',abort,{once:true});
@@ -437,6 +437,7 @@ export class AIEngine {
                 if(signal?.aborted) return null;
                 const {category}=classifyError(error);
                 this.searchStatus=category;
+                if(category==='QUOTA_EXHAUSTED') this.searchRetryAt=Date.now()+60000;
                 if(category==='SAFETY_BLOCK') return null;
                 console.warn('[search]',SEARCH,category);
             }finally{signal?.removeEventListener('abort',abort);}

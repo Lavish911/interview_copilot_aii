@@ -512,7 +512,7 @@ test('publisher lookup requires a recent matching story from the same HTTPS orig
     const host='azure.microsoft.com';
     let xml=item('wrong.example',date)+item(host,date+86400000)+item(host,date-50*86400000);
     const request=async(url,opts)=>{
-        assert.equal(url,'https://azure.microsoft.com/en-us/blog/feed/');
+        assert.equal(url,'https://www.microsoft.com/releasecommunications/api/v2/azure/rss');
         assert.equal(opts.redirect,'error');
         return {ok:true,text:async()=>xml};
     };
@@ -525,4 +525,21 @@ test('publisher lookup requires a recent matching story from the same HTTPS orig
     for(const question of ['Latest Azure pricing updates','Latest Azure and AWS news','What is the latest version of Azure?']){
         assert.equal(await newsPage({question},null,request,date),null);
     }
+});
+
+test('Google search backs off after quota without disabling other models',async()=>{
+    let calls=0;
+    class Limited {
+        models={generateContent:async req=>{
+            if(!req.config.tools)return {text:'Answer'};
+            calls++;
+            throw Object.assign(new Error('quota'),{status:429});
+        }};
+    }
+    const engine=new AIEngine({GoogleGenAIClass:Limited,geminiKeys:['AIza'+'a'.repeat(35)]});
+    const plan=webPlan('What are the latest industry trends?');
+    assert.equal(await engine.searchPublic(plan),null);
+    assert.equal(await engine.searchPublic(plan),null);
+    assert.equal(calls,1);
+    assert.equal((await engine.generateAnswer('Explain a queue')).text,'Answer');
 });

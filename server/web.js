@@ -107,7 +107,7 @@ export async function referencePage(plan,signal,request=fetch) {
 }
 
 const feeds=[
-    [/\bazure\b/i,'https://azure.microsoft.com/en-us/blog/feed/','Microsoft Azure'],
+    [/\bazure\b/i,'https://www.microsoft.com/releasecommunications/api/v2/azure/rss','Microsoft Azure','https://azure.microsoft.com'],
     [/\b(?:aws|amazon web services)\b/i,'https://aws.amazon.com/blogs/aws/feed/','AWS'],
     [/\b(?:google ai|google.+artificial intelligence|gemini|ai.+google)\b/i,'https://blog.google/innovation-and-ai/technology/ai/rss/','Google AI'],
     [/\b(?:openai|chatgpt)\b/i,'https://openai.com/news/rss.xml','OpenAI']
@@ -120,8 +120,8 @@ export async function newsPage(plan,signal,request=fetch,now=Date.now()){
        /\b(versions?|yesterday|today|this (?:week|month|year)|prices?|pricing|ceo|stock|competitors?|20\d\d)\b/i.test(q)) return null;
     const matches=feeds.filter(([pattern])=>pattern.test(q+' '+(plan.company||'')));
     if(matches.length!==1)return null;
-    const [,feed,title]=matches[0];
-    const deadline=AbortSignal.timeout(3600);
+    const [,feed,title,sourceOrigin=new URL(feed).origin]=matches[0];
+    const deadline=AbortSignal.timeout(6500);
     try{
         const response=await request(feed,{redirect:'error',signal:signal?AbortSignal.any([signal,deadline]):deadline});
         if(!response.ok || Number(response.headers?.get('content-length'))>2000000)return null;
@@ -136,7 +136,7 @@ export async function newsPage(plan,signal,request=fetch,now=Date.now()){
             const date=Date.parse(field('pubDate'));
             let url;
             try{url=new URL(field('link'));}catch{continue;}
-            if(!url || url.origin!==new URL(feed).origin || url.username || url.password ||
+            if(!url || url.origin!==sourceOrigin || url.username || url.password ||
                 !Number.isFinite(date) || date>now || now-date>45*86400000) continue;
             const headline=field('title').slice(0,240),summary=field('description').slice(0,750);
             if(!headline || summary.length<35)continue;
