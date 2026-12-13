@@ -1,7 +1,7 @@
 import { isIntroduction } from './studio.js';
 // Web lookup gets a public question, never the interview prompt, notes or attachments.
 const aboutCompany = /\b(?:(?:this|that|the|our|your)\s+(?:company|organisation|organization|startup|firm|business|employer)|what (?:do you |can you )?(?:know|tell me|say) about us|tell (?:me|us) about us|why (?:us|here)|why (?:are you )?interested in (?:us|working here)|what (?:attracts|attracted|interests|interested) you (?:to|about) us|(?:work|join|apply|working|interviewing) (?:at |for |with |to )?(?:us|here)|our (?:(?:main|major|key|latest) )?(?:products?|services?|competitors?|mission|culture|values|founders?|ceo|business model)|who (?:are we|is our ceo))\b/i;
-const current = /\b(?:latest|currently|current|recent(?:ly)?|today(?:'s)?|yesterday|this (?:year|week|month|quarter)|new(?:est)? (?:version|release|features?)|news|as of|who (?:is|was|are|were) (?:the )?(?:ceo|cto|founders?)|market (?:share|cap)|stock price|financial results|announced|headquarters|release date|pricing|competitors?|20[2-9]\d)\b/i;
+const current = /\b(?:latest|currently|current|recent(?:ly)?|today(?:'s)?|yesterday|this (?:year|week|month|quarter)|new(?:est)? (?:version|release|features?)|news|as of|who (?:is|was|are|were) (?:the )?(?:ceo|chief executive officer|cto|founders?)|market (?:share|cap)|stock price|financial results|announced|headquarters|release date|pricing|competitors?|20[2-9]\d)\b/i;
 const publicRequest = /^(?:please )?(?:search (?:the )?(?:web|internet|online|google)|look (?:it |this )?up|google (?:this|it)|find (?:out|sources)|check (?:online|the web)|browse (?:the web|online))\b/i;
 const privateInput = /[\r\n\x60@]|https?:\/\/|(?:\d[\s-]*){8,}|\b(?:password|api[_ -]?key|credentials?|token=|confidential|secret|private|internal|nda|my (?:cv|r[eé]sum[eé]|notes|project|experience|work|team|employer|company)|our (?:code|project|client|customer|team|system|database|api|internal)|uploaded|attached|in (?:the|my) (?:document|file|notes)|according to (?:the |my )?(?:notes|resume|document))\b/i;
 const personal = /\b(?:about yourself|introduce yourself|your (?:background|cv|r[eé]sum[eé]|career|experience|skills|achievements|strengths?|weaknesses|projects?|previous|last job)|tell (?:me|us) about a time|you (?:built|worked|handled|solved|led|implemented)|how did you|why should we hire)\b/i;
@@ -27,11 +27,13 @@ export function webPlan(raw,session={},mode='auto',image=false) {
     const general = /^(?:an? |the |your |yourself|my |this |that |our |how |why |a time|us$|(?:react|node(?:\.js)?|javascript|typescript|python|java|css|html|sql|redis|docker|kubernetes|api|closures?|recursion|polymorphism|machine learning|microservices|data structures|system design|the event loop)\b)/i;
     const explicit=Boolean(named && !general.test(named) &&
         (/tell (?:me|us) (?:more )?about|what do you know about|who |why |what does/i.test(q) || /^[A-Z][a-z]+/.test(named)));
-    const implicit=aboutCompany.test(q) || (!follow && /\b(?:their|its) (?:(?:main|major|key|latest) )?(?:products?|services?|competitors?|mission|culture|values|founders?|ceo|business model)\b/i.test(q)) || /^(?:who (?:is|was|are|were) (?:the )?(?:ceo|founders?)|what (?:are|is) (?:the )?(?:core values|company culture|business model|main products)|what do (?:we|you) do)[?.!]*$/i.test(q);
+    const implicit=aboutCompany.test(q) || (!follow && /\b(?:their|its) (?:(?:main|major|key|latest) )?(?:products?|services?|competitors?|mission|culture|values|founders?|ceo|business model)\b/i.test(q)) || /^(?:who (?:is|was|are|were) (?:the )?(?:current )?(?:ceo|chief executive officer|founders?)|what (?:are|is) (?:the )?(?:core values|company culture|business model|main products)|what do (?:we|you) do)[?.!]*$/i.test(q);
     const target=implicit ? company || previous?.company : '';
     if (implicit && !target && !follow && !previous) return {needsCompany:true};
     const matches=company && (company.length>3?q.toLowerCase().includes(company.toLowerCase()):q.toLowerCase().split(/[^a-z0-9]+/).includes(company.toLowerCase()));
     if(!(mode==='always'||implicit||follow||matches||explicit||current.test(q)||publicRequest.test(q))) return null;
+    const leadership=leadershipQuery(q);
+    if(leadership?.name) return {question:q,topic:leadership.name,company:leadership.name,reference:false};
     const topic=implicit && target ? target : (follow || (implicit && !target)) ? previous?.topic : matches ? company : '';
     const subject = explicit ? named.replace(/\s+do$/i,'').trim() : '';
     const entity = target || (follow?previous?.company:'') || (matches?company:'') || subject;
@@ -125,5 +127,43 @@ export async function releasePage(question,signal,request=fetch){
         if(!item || !/^v?\d+\.\d+\.\d+$/.test(item.version))return null;
         return {title:node?'Node.js releases':'npm · '+packages[name],url,
             excerpt:JSON.stringify({package:name,version:item.version,releaseDate:item.date,lts:item.lts,channel:node?'Official release index, excluding prereleases':'latest tag on npm'})};
+    }catch{return null;}
+}
+
+// Restrict the structured lookup to direct, present-tense questions.
+function leadershipQuery(q){
+    const match=/^who is (?:the |our |their |its )?(?:current )?(?:ceo|chief executive officer)(?: (?:of|at|for) ([\p{L}\p{N} &.'’()+-]{1,90}?))?[?.!]*$/iu.exec(q);
+    if(!match) return null;
+    const name=match[1]?.trim();
+    return {name:name && !aboutCompany.test(name) ? companyName(name) : ''};
+}
+
+export async function leadershipPage(plan,signal,request=fetch){
+    if(!leadershipQuery(plan.question) || !plan.company || signal?.aborted)return null;
+    const name=companyName(plan.company);
+    if(!/^[\p{L}\p{N}][\p{L}\p{N} &,.'’()+-]{0,90}$/u.test(name))return null;
+    const deadline=AbortSignal.timeout(4500);
+    const options={signal:signal?AbortSignal.any([signal,deadline]):deadline,redirect:'error',
+        headers:{'User-Agent':'InterviewCopilot/1.0 (https://github.com/Lavish911/interview_copilot_aii)'}};
+    async function read(url){
+        const response=await request(url,options);
+        return response.ok ? response.json() : null;
+    }
+    try{
+        const page=await read('https://en.wikipedia.org/api/rest_v1/page/summary/'+encodeURIComponent(name.replace(/\s+/g,'_')));
+        const id=page?.wikibase_item;
+        if(page?.type!=='standard' || !/^Q\d+$/.test(id))return null;
+        const api='https://www.wikidata.org/w/api.php?action=';
+        const data=await read(api+'wbgetclaims&entity='+id+'&property=P169&format=json');
+        const active=(data?.claims?.P169||[]).filter(c=>c.rank!=='deprecated' && !c.qualifiers?.P582 &&
+            (!c.qualifiers?.P580 || c.qualifiers.P580.every(t=>Date.parse(t.datavalue?.value?.time?.replace(/^\+/,'').replace(/-00/g,'-01'))<=Date.now())));
+        if(active.length!==1 || !active[0].references?.length)return null;
+        const person=active[0].mainsnak?.datavalue?.value?.id;
+        if(!/^Q\d+$/.test(person))return null;
+        const labels=await read(api+'wbgetentities&ids='+person+'&props=labels&languages=en&format=json');
+        const ceo=labels?.entities?.[person]?.labels?.en?.value;
+        if(!ceo || ceo.length>120)return null;
+        return {title:'Wikidata · '+page.title,url:'https://www.wikidata.org/wiki/'+id+'#P169',
+            excerpt:JSON.stringify({company:page.title,CEO:ceo})};
     }catch{return null;}
 }

@@ -1,4 +1,4 @@
-import {releasePage,referencePage,webPlan,webPrompt,webEvidence,wantsExperience} from '../server/web.js';
+import {leadershipPage,releasePage,referencePage,webPlan,webPrompt,webEvidence,wantsExperience} from '../server/web.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { correctSpeech } from '../client/src/lib/dictation.js';
@@ -449,7 +449,7 @@ test('deployed provider uses a single free project, even with alternate keys and
     assert.equal(used.length,n);
 });
 
-test('Hydrogen streams LOW for short speech and selects MEDIUM for implementation and detailed replies',async()=>{
+test('Fast voice uses Flash-Lite, introductions and complex requests use Hydrogen',async()=>{
     const calls=[];
     class Fake {
         models={
@@ -461,12 +461,14 @@ test('Hydrogen streams LOW for short speech and selects MEDIUM for implementatio
     const parts=[];
     const result=await engine.generateAnswer('What is an API?',null,{},'voice',s=>parts.push(s),{fastAnswer:true});
     assert.equal(result.text,parts.join(''));
-    assert.equal(result.model,'gemini-4-hydrogen');
-    assert.equal(result.thinkingLevel,'LOW');
+    assert.equal(result.model,'gemini-3.5-flash-lite');
+    const intro=await engine.generateAnswer('Tell me about yourself',null,{resume:'Mira studied economics.'},'voice',s=>parts.push(s),{fastAnswer:true});
+    assert.equal(intro.model,'gemini-4-hydrogen');
+    assert.equal(intro.thinkingLevel,'LOW');
     await engine.generateAnswer('Implement a queue',null,{},'code');
     await engine.generateAnswer('Explain indexes',null,{settings:{detailLevel:'Detailed'}},'detail');
-    assert.deepEqual(calls.map(c=>c.config.thinkingConfig),[{thinkingLevel:'LOW'},{thinkingLevel:'MEDIUM'},{thinkingLevel:'MEDIUM'}]);
-    assert.ok(calls.every(c=>c.model==='gemini-4-hydrogen'&&!c.config.tools));
+    assert.deepEqual(calls.slice(1).map(c=>c.config.thinkingConfig),[{thinkingLevel:'LOW'},{thinkingLevel:'MEDIUM'},{thinkingLevel:'MEDIUM'}]);
+    assert.ok(calls.slice(1).every(c=>c.model==='gemini-4-hydrogen'&&!c.config.tools));
 });
 
 test('Hydrogen unavailable falls back on the same project and reports actual model',async()=>{
@@ -483,4 +485,23 @@ test('Hydrogen unavailable falls back on the same project and reports actual mod
     assert.deepEqual(seen,['gemini-4-hydrogen','gemini-3.5-flash-lite']);
     assert.equal(result.model,'gemini-3.5-flash-lite');
     assert.equal(result.thinkingLevel,undefined);
+});
+
+test('Wikidata fallback looks up the named company and excludes expired, future or ambiguous appointments',async()=>{
+    const plan=webPlan('Who is the current CEO of Example Company?',{settings:{company:'Another Co'}});
+    assert.equal(plan.company,'Example Company');
+    const record={rank:'preferred',references:[{}],mainsnak:{datavalue:{value:{id:'Q567'}}}};
+    const current={...record,qualifiers:{P580:[{datavalue:{value:{time:'+2014-02-04T00:00:00Z'}}}]}};
+    const appointments=[{...record,qualifiers:{P582:[{}]}},{...record,qualifiers:{P580:[{datavalue:{value:{time:'+2099-01-01T00:00:00Z'}}}]}}];
+    const request=async url=>({ok:true,json:async()=>url.includes('/summary/')?
+        {type:'standard',title:'Example Company',wikibase_item:'Q123'}:url.includes('wbgetclaims')?
+        {claims:{P169:appointments}}:{entities:{Q567:{labels:{en:{value:'Taylor Doe'}}}}}});
+    assert.equal(await leadershipPage(plan,null,request),null);
+    appointments.push(current);
+    const result=await leadershipPage(plan,null,request);
+    assert.equal(result.url,'https://www.wikidata.org/wiki/Q123#P169');
+    assert.equal(JSON.parse(result.excerpt).CEO,'Taylor Doe');
+    appointments.push(record);
+    assert.equal(await leadershipPage(plan,null,request),null);
+    assert.equal(await leadershipPage({...plan,question:'Who was CEO in 2019?'},null,request),null);
 });
