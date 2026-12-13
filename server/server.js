@@ -528,7 +528,7 @@ io.on('connection', (socket) => {
 
     socket.on('transcribeAudio', async (pcm, reply) => {
         if (typeof reply !== 'function') return;
-        const audio = audioPart(pcm);
+        const audio = audioPart(pcm, { padShort: true });
         if (!audio) return reply({ error: 'Expected 0.2–20 seconds of shared audio.' });
         const check = checkRateLimit(socket, 'transcribe');
         if (!check.allowed) return reply({ error: check.message });

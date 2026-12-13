@@ -79,8 +79,14 @@ export function practiceFallback(answer) {
 }
 
 // Signed 16-bit mono PCM from the browser, delivered as a binary Socket.IO attachment.
-export function audioPart(pcm) {
+export function audioPart(pcm, { padShort = false } = {}) {
     if (!Buffer.isBuffer(pcm) || pcm.length < 6400 || pcm.length > 640000 || pcm.length % 2) return null;
+    // Short utterances close to the clip boundaries can be classified as silence.
+    // Add 650 ms of digital silence at either edge without delaying capture.
+    if (padShort && pcm.length < 5 * 32000) {
+        const edge = Buffer.alloc(650 * 32);
+        pcm = Buffer.concat([edge, pcm, edge]);
+    }
     const header = Buffer.alloc(44);
     header.write('RIFF', 0);
     header.writeUInt32LE(36 + pcm.length, 4);

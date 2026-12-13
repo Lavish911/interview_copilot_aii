@@ -337,3 +337,16 @@ test('company lookup includes relevant article sections beyond the summary',asyn
     assert.match(page.excerpt,/OrchidDesk/);
     assert.doesNotMatch(page.excerpt,/History/);
 });
+
+test('short speech gets silent margins only after validating the source clip', () => {
+    const wav = pcm => Buffer.from(audioPart(pcm,{padShort:true}).inlineData.data,'base64');
+    const short = Buffer.alloc(32000,42);
+    const clip = wav(short);
+    const edge = 20800;
+    assert.equal(clip.readUInt32LE(40),short.length+2*edge);
+    assert.deepEqual(clip.subarray(44,44+edge),Buffer.alloc(edge));
+    assert.deepEqual(clip.subarray(44+edge,-edge),short);
+    assert.deepEqual(clip.subarray(-edge),Buffer.alloc(edge));
+    assert.equal(wav(Buffer.alloc(160000)).length,160044);
+    assert.equal(audioPart(Buffer.alloc(3000),{padShort:true}),null);
+});
