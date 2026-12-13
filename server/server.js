@@ -247,7 +247,7 @@ app.get('/health', (req, res) => {
     const health = aiEngine.getProviderHealth();
     res.json({
         status: 'ok',
-        studioVersion: 11,
+        studioVersion: 12,
         uptime: Math.floor(process.uptime()),
         providers: {
             openai: {
@@ -264,6 +264,7 @@ app.get('/health', (req, res) => {
                 keysActive: health.gemini.keysActive,
                 liveVerified: health.gemini.liveVerified,
                 verifiedModel: health.gemini.verifiedModel,
+                searchStatus: health.gemini.searchStatus,
                 status: health.gemini.status
             },
             liveAIReady: health.liveAIReady,

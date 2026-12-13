@@ -106,6 +106,49 @@ export async function referencePage(plan,signal,request=fetch) {
     }catch{return null;}
 }
 
+const feeds=[
+    [/\bazure\b/i,'https://azure.microsoft.com/en-us/blog/feed/','Microsoft Azure'],
+    [/\b(?:aws|amazon web services)\b/i,'https://aws.amazon.com/blogs/aws/feed/','AWS'],
+    [/\b(?:google ai|google.+artificial intelligence|gemini|ai.+google)\b/i,'https://blog.google/innovation-and-ai/technology/ai/rss/','Google AI'],
+    [/\b(?:openai|chatgpt)\b/i,'https://openai.com/news/rss.xml','OpenAI']
+];
+
+// Only retrieve fixed publisher feeds. Never follow a result URL on the server.
+export async function newsPage(plan,signal,request=fetch,now=Date.now()){
+    const q=plan.question;
+    if(signal?.aborted || !/\b(news|updates?|announcements?|developments?|releases?|what.s new|announced)\b/i.test(q) ||
+       /\b(versions?|yesterday|today|this (?:week|month|year)|prices?|pricing|ceo|stock|competitors?|20\d\d)\b/i.test(q)) return null;
+    const matches=feeds.filter(([pattern])=>pattern.test(q+' '+(plan.company||'')));
+    if(matches.length!==1)return null;
+    const [,feed,title]=matches[0];
+    const deadline=AbortSignal.timeout(3600);
+    try{
+        const response=await request(feed,{redirect:'error',signal:signal?AbortSignal.any([signal,deadline]):deadline});
+        if(!response.ok || Number(response.headers?.get('content-length'))>2000000)return null;
+        const xml=await response.text();
+        if(xml.length>2000000)return null;
+        for(const entry of xml.split('<item>').slice(1,21)){
+            const item=entry.split('</item>')[0];
+            const field=tag=>(item.split('<'+tag+'>')[1]?.split('</'+tag+'>')[0]||'')
+                .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g,'$1').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/<[^>]+>/g,' ')
+                .replace(/&amp;/g,'&').replace(/&(?:#8217|apos);/g,"'").replace(/&quot;/g,'"')
+                .replace(/\s+/g,' ').trim();
+            const date=Date.parse(field('pubDate'));
+            let url;
+            try{url=new URL(field('link'));}catch{continue;}
+            if(!url || url.origin!==new URL(feed).origin || url.username || url.password ||
+                !Number.isFinite(date) || date>now || now-date>45*86400000) continue;
+            const headline=field('title').slice(0,240),summary=field('description').slice(0,750);
+            if(!headline || summary.length<35)continue;
+            const focus=/\b(gemini|chatgpt)\b/i.exec(q)?.[1];
+            if(focus && !(headline+' '+summary).toLowerCase().includes(focus.toLowerCase()))continue;
+            return {url:url.href,title:title+' · '+headline.slice(0,95),
+                excerpt:JSON.stringify({publisher:title,published:new Date(date).toISOString().slice(0,10),headline,summary})};
+        }
+    }catch{ /* Leave unverified questions unanswered. */ }
+    return null;
+}
+
 const packages={
     react:'react', 'next.js':'next', vue:'vue', angular:'@angular/core', express:'express',
     typescript:'typescript', vite:'vite', npm:'npm', 'react native':'react-native', 'tailwind css':'tailwindcss'

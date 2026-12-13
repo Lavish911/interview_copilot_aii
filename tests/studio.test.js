@@ -1,4 +1,4 @@
-import {leadershipPage,releasePage,referencePage,webPlan,webPrompt,webEvidence,wantsExperience} from '../server/web.js';
+import {newsPage,leadershipPage,releasePage,referencePage,webPlan,webPrompt,webEvidence,wantsExperience} from '../server/web.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { correctSpeech } from '../client/src/lib/dictation.js';
@@ -504,4 +504,25 @@ test('Wikidata fallback looks up the named company and excludes expired, future 
     appointments.push(record);
     assert.equal(await leadershipPage(plan,null,request),null);
     assert.equal(await leadershipPage({...plan,question:'Who was CEO in 2019?'},null,request),null);
+});
+
+test('publisher lookup requires a recent matching story from the same HTTPS origin',async()=>{
+    const date=Date.UTC(2026,11,12),plan=webPlan('What are the latest updates from Microsoft about Azure?');
+    const item=(host,day)=>'<item><title>Sample &amp; announcement</title><description><![CDATA[<p>More details about a published update from this company.</p>]]></description><pubDate>'+new Date(day).toUTCString()+'</pubDate><link>https://'+host+'/story/</link></item>';
+    const host='azure.microsoft.com';
+    let xml=item('wrong.example',date)+item(host,date+86400000)+item(host,date-50*86400000);
+    const request=async(url,opts)=>{
+        assert.equal(url,'https://azure.microsoft.com/en-us/blog/feed/');
+        assert.equal(opts.redirect,'error');
+        return {ok:true,text:async()=>xml};
+    };
+    assert.equal(await newsPage(plan,null,request,date),null);
+    xml+=item(host,date);
+    const found=await newsPage(plan,null,request,date);
+    assert.equal(found.url,'https://azure.microsoft.com/story/');
+    assert.match(found.excerpt,/Sample & announcement/);
+    assert.doesNotMatch(found.excerpt,/CDATA|<p>/);
+    for(const question of ['Latest Azure pricing updates','Latest Azure and AWS news','What is the latest version of Azure?']){
+        assert.equal(await newsPage({question},null,request,date),null);
+    }
 });
