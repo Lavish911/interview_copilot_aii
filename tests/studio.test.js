@@ -403,6 +403,13 @@ test('intro prompts use specific evidence, style and length without the general 
     profile.settings.detailLevel='Detailed';
     await engine.generateAnswer('Walk me through your CV',null,profile);
     assert.match(calls[2],/155–190 words/);
+    profile.resume='Mira Rao\nEducation: River College\nInternship: Northbank Labs, booking API\nProjects: QueueGarden for the campus clinic. I added request IDs and a database constraint to prevent duplicate bookings when students retried.';
+    await engine.generateAnswer('Briefly introduce yourself',null,profile);
+    assert.match(calls[3],/QueueGarden/);
+    assert.match(calls[3],/River College/);
+    assert.doesNotMatch(calls[3],/Northbank/);
+    await engine.generateAnswer('Briefly introduce yourself and explain your internship',null,profile);
+    assert.match(calls[4],/Northbank/);
 });
 
 test('missing profile and unavailable AI cannot invent a candidate biography',async()=>{
