@@ -61,6 +61,7 @@ dotenv.config({ path: path.resolve(__dirname, '../.env') });
 const PORT = process.env.PORT || 3000;
 const ALLOWED_ORIGINS = (process.env.CORS_ORIGINS || '').split(',').map(o => o.trim()).filter(Boolean);
 const DEFAULT_ORIGINS = [
+    'copilot://app',
     'http://localhost:5173',
     'http://localhost:4173',
     'http://localhost:3000',
