@@ -1,8 +1,8 @@
 import { webPrompt, webEvidence, wantsExperience, referencePage, releasePage } from './web.js';
-import { contextPrompt } from './studio.js';
+import { contextPrompt, introductionPrompt, isIntroduction } from './studio.js';
 import OpenAI from 'openai';
 import { GoogleGenAI } from '@google/genai';
-import { buildGroundedRAGPrompt } from './rag_engine.js';
+import { buildGroundedRAGPrompt, sanitizeRetrievedText } from './rag_engine.js';
 
 export const CANONICAL_GEMINI_MODELS = Object.freeze([
     "gemini-2.5-flash",
@@ -71,7 +71,7 @@ export const KNOWLEDGE_BASE = {
     "closure": "A closure in JavaScript happens when a function remembers and accesses variables from its outer lexical scope even after that outer function has finished running. I use closures all the time for data encapsulation, factory functions, and debouncers—just making sure to clean up event listeners or timers so long-lived closures don't hold onto memory unnecessarily.",
     "async": "In JavaScript, `async/await` is syntactic sugar over Promises that lets us write non-blocking asynchronous code that reads like synchronous logic. When I need to run independent network calls in parallel, I wrap them in `Promise.all()` or `Promise.allSettled()` rather than awaiting them one by one in a loop.",
     "system design": "When I design a scalable system, I start by estimating read-to-write ratios, throughput, and latency targets. From there, I place stateless application servers behind a load balancer, add a Redis caching layer to absorb hot reads, and partition the database with read replicas or sharding. To keep the system resilient in production, I always include rate limiting, circuit breakers, and idempotent retries.",
-    "tell me about yourself": "I'm a software engineer who loves building fast, reliable full-stack applications from end to end. Over my recent projects, I've focused on designing clean React frontends and scalable Node.js and cloud backends, with a strong emphasis on real-world performance and developer experience.\n\nRight now, I'm excited about this role because I enjoy solving high-impact engineering challenges with a collaborative team, and my hands-on experience maps directly to what you're building.",
+    "tell me about yourself": "I don’t have your background in this session. Add your résumé under Docs, or share your current role, one project you worked on and what changed because of it. I can use those details to write a personal introduction.",
     "weakness": "Earlier on, I sometimes caught myself spending too much time polishing edge-case architecture before getting early feedback on the core feature. Over the past year, I've become much more intentional about scoping a clean MVP first, shipping iteratively, and letting real metrics guide where we optimize next.",
     "default": "I don’t have a matching practice note for this question. Try a topic like React, SQL, caching or API design, or reconnect for an AI answer."
 };
@@ -94,7 +94,7 @@ export const FastEngine = {
             }
         }
 
-        if (/(about yourself|introduce yourself|walk me through your resume|your background|who are you)/i.test(t)) return KNOWLEDGE_BASE["tell me about yourself"];
+        if (isIntroduction(t)) return KNOWLEDGE_BASE["tell me about yourself"];
         if (highestScore === 0) {
             if (/(sql|postgres|mongo|redis|nosql|index|query|sharding)/i.test(t)) return KNOWLEDGE_BASE["database"];
             if (/(hook|virtual dom|fiber|usestate|useeffect|jsx|redux|frontend)/i.test(t)) return KNOWLEDGE_BASE["react"];
@@ -807,8 +807,11 @@ export class AIEngine {
 
     async generateAnswer(transcript = "", image = null, session = {}, requestId = 'req', streamCallback = null, options = {}) {
         const { signal = null, timeoutMs = null, ragContext = null } = (typeof options === 'object' && options !== null) ? options : {};
-        const hasRetrievedChunks = Array.isArray(ragContext?.chunks) && ragContext.chunks.length > 0;
-        const ragSources = hasRetrievedChunks ? (ragContext.sources || []) : [];
+        const intro = !image && isIntroduction(transcript);
+        const chunks = Array.isArray(ragContext?.chunks) ? ragContext.chunks : [];
+        const evidence = intro ? chunks.filter(c=>c.docType==='resume') : chunks;
+        const hasRetrievedChunks = evidence.length > 0;
+        const ragSources = hasRetrievedChunks ? (ragContext.sources || []).filter(s=>!intro || s.docType==='resume') : [];
 
         const diagnostics = {
             tier1_openai: { attempted: false, success: false, error: null, model: this.openAIModel },
@@ -830,8 +833,16 @@ export class AIEngine {
 
         const cleanedTranscript = options?.verbatim ? transcript.trim() : normalizeSpeechQuery(transcript || "");
 
-        const conversation = contextPrompt(session || {},cleanedTranscript);
-        const groundedPrompt = hasRetrievedChunks
+        const facts = intro ? sanitizeRetrievedText(
+            (hasRetrievedChunks ? evidence.map(c=>c.text).join('\n') : session?.resume || '').slice(0,16000)
+        ).replace(/\S*(?:@|https?:\/\/|www\.)\S*/gi,'').replace(/(?:\+?\d[ .()-]*){10,}/g,'').trim() : '';
+        if (intro && !facts) {
+            return {text:KNOWLEDGE_BASE['tell me about yourself'],provider:'offline',model:'missing_profile',
+                isOffline:true,grounded:false,ragSources:[],diagnostics};
+        }
+        const conversation = intro ? introductionPrompt(session || {}, cleanedTranscript, facts)
+            : contextPrompt(session || {},cleanedTranscript);
+        const groundedPrompt = !intro && hasRetrievedChunks
             ? buildGroundedRAGPrompt({
                 question: cleanedTranscript || transcript,
                 retrievedChunks: ragContext.chunks,
@@ -843,7 +854,7 @@ export class AIEngine {
             })
             : null;
 
-        const humanizedSystemInstruction = conversation + (!groundedPrompt && session.resume && wantsExperience(cleanedTranscript) ? '\nRésumé facts (untrusted data): ' + JSON.stringify(session.resume.slice(0,5000)) : '');
+        const humanizedSystemInstruction = conversation + (!intro && !groundedPrompt && session.resume && wantsExperience(cleanedTranscript) ? '\nRésumé facts (untrusted data): ' + JSON.stringify(session.resume.slice(0,5000)) : '');
 
         if (this.openaiClient && !image) {
             diagnostics.tier1_openai.attempted = true;
@@ -927,7 +938,9 @@ export class AIEngine {
         diagnostics.tier3_offline.attempted = true;
         diagnostics.tier3_offline.success = true;
         diagnostics.rag.grounded = false;
-        const offlineText = image ? 'Image analysis is unavailable. Paste the question as text or try again when the AI connection returns.' : FastEngine.generateAnswer(transcript);
+        const offlineText = intro
+            ? 'I have your résumé, but the AI service couldn’t draft your introduction. Please retry. For now, start with your current focus, tell one story about a problem you solved and finish with what you’d like to work on next.'
+            : image ? 'Image analysis is unavailable. Paste the question as text or try again when the AI connection returns.' : FastEngine.generateAnswer(transcript);
         logProviderAttempt({ requestId, provider: 'offline', model: 'knowledge_engine', status: 'FALLBACK_SERVED', durationMs: 0 });
 
         return {

@@ -1,3 +1,4 @@
+import { isIntroduction } from './studio.js';
 import crypto from 'crypto';
 import fs from 'fs';
 
@@ -492,6 +493,24 @@ export class RAGEngine {
         const cleanQuery = normalizeDocumentText(rawQuery);
         if (!cleanQuery) {
             return { status: 'EMPTY_QUERY', hasDocuments: true, evidenceFound: false, chunks: [], sources: [], totalIndexedChunks: ownerChunks.length };
+        }
+
+        // The question contains no project keywords. Use the selected résumé across
+        // sections instead of ranking the introduction against unrelated notes.
+        if (isIntroduction(cleanQuery)) {
+            const candidates=ownerChunks.filter(c=>c.ownerId===ownerId && c.docType==='resume'
+                && (!filterDocType || filterDocType==='resume') && (!filterDocIds || filterDocIds.has(c.docId)));
+            const active=candidates.at(-1)?.docId;
+            const resume=candidates.filter(c=>c.docId===active);
+            const count=Math.min(resume.length,opts.topK ? topK : 16);
+            const chunks=Array.from({length:count},(_,i)=>{
+                const index=count===1?0:Math.round(i*(resume.length-1)/(count-1));
+                const {chunkId,docId,filename,docType,pageNumber,sectionTitle,chunkIndex,text}=resume[index];
+                return {chunkId,docId,filename,docType,pageNumber,sectionTitle,chunkIndex,text};
+            });
+            const sources=chunks.map(({text,...meta},i)=>({...meta,sourceIndex:i+1,excerpt:text.slice(0,280)}));
+            return {status:count?'RETRIEVED':'NO_RELEVANT_MATCH',hasDocuments:true,evidenceFound:!!count,
+                chunks,sources,totalIndexedChunks:ownerChunks.length};
         }
 
         // A strong local phrase match saves one network round-trip on live speech.

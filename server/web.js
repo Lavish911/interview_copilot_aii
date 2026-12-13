@@ -1,3 +1,4 @@
+import { isIntroduction } from './studio.js';
 // Web lookup gets a public question, never the interview prompt, notes or attachments.
 const aboutCompany = /\b(?:(?:this|that|the|our|your)\s+(?:company|organisation|organization|startup|firm|business|employer)|what (?:do you |can you )?(?:know|tell me|say) about us|tell (?:me|us) about us|why (?:us|here)|why (?:are you )?interested in (?:us|working here)|what (?:attracts|attracted|interests|interested) you (?:to|about) us|(?:work|join|apply|working|interviewing) (?:at |for |with |to )?(?:us|here)|our (?:(?:main|major|key|latest) )?(?:products?|services?|competitors?|mission|culture|values|founders?|ceo|business model)|who (?:are we|is our ceo))\b/i;
 const current = /\b(?:latest|currently|current|recent(?:ly)?|today(?:'s)?|yesterday|this (?:year|week|month|quarter)|new(?:est)? (?:version|release|features?)|news|as of|who (?:is|was|are|were) (?:the )?(?:ceo|cto|founders?)|market (?:share|cap)|stock price|financial results|announced|headquarters|release date|pricing|competitors?|20[2-9]\d)\b/i;
@@ -5,7 +6,7 @@ const publicRequest = /^(?:please )?(?:search (?:the )?(?:web|internet|online|go
 const privateInput = /[\r\n\x60@]|https?:\/\/|(?:\d[\s-]*){8,}|\b(?:password|api[_ -]?key|credentials?|token=|confidential|secret|private|internal|nda|my (?:cv|r[eé]sum[eé]|notes|project|experience|work|team|employer|company)|our (?:code|project|client|customer|team|system|database|api|internal)|uploaded|attached|in (?:the|my) (?:document|file|notes)|according to (?:the |my )?(?:notes|resume|document))\b/i;
 const personal = /\b(?:about yourself|introduce yourself|your (?:background|cv|r[eé]sum[eé]|career|experience|skills|achievements|strengths?|weaknesses|projects?|previous|last job)|tell (?:me|us) about a time|you (?:built|worked|handled|solved|led|implemented)|how did you|why should we hire)\b/i;
 const rephrase = /^(?:give (?:me )?a (?:real|concrete|practical) example|make (?:that|it) shorter|explain (?:the trade-offs|that more simply)|say (?:that|it) (?:more naturally|simply)|go deeper|ask (?:me )?a follow-up|what might they ask next|tell me more|explain in more detail)[.?!]*$/i;
-export const wantsExperience = q => /\b(?:my|resume|cv|background|project|portfolio|experience|previous job|career|achievement|personal example)\b|résumé/i.test(q) || personal.test(q) || /\b(?:how have you|your role|your contribution|you used|you faced|a challenge you|have you ever|example from your)\b/i.test(q);
+export const wantsExperience = q => isIntroduction(q) || /\b(?:my|resume|cv|background|project|portfolio|experience|previous job|career|achievement|personal example)\b|résumé/i.test(q) || personal.test(q) || /\b(?:how have you|your role|your contribution|you used|you faced|a challenge you|have you ever|example from your)\b/i.test(q);
 export const companyName = raw => {
     const name=typeof raw==='string'?raw.trim().slice(0,120):'';
     return /^(?:general tech|tech company|a tech company|company|none|n\/a|unknown|not set)$/i.test(name) || privateInput.test(name) ? '' : name;
@@ -13,7 +14,7 @@ export const companyName = raw => {
 
 export function webPlan(raw,session={},mode='auto',image=false) {
     const q=raw.trim().replace(/^(?:okay|so|well|please)[, ]+/i,'');
-    if(mode==='off'||image||!q||q.length>480||privateInput.test(q)||personal.test(q)) return null;
+    if(mode==='off'||image||!q||q.length>480||privateInput.test(q)||personal.test(q)||isIntroduction(q)) return null;
     const company=companyName(session.settings?.company);
     if(mode==='auto' && session.resume && !aboutCompany.test(q) && !current.test(q) && !publicRequest.test(q)){
         const names=session.resume.match(/\b[A-Z][a-z]+[A-Z][a-zA-Z]+\b/g)||[];

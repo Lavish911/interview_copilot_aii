@@ -5,7 +5,7 @@ import { correctSpeech } from '../client/src/lib/dictation.js';
 import { supportsTabCaptions } from '../client/src/lib/capture.js';
 import { RAGEngine } from '../server/rag_engine.js';
 import {routeCaption} from '../client/src/lib/questions.js';
-import {clearTurns, earlierMatches, parseDebrief, debriefInput, debriefPrompt, resumeTerms, rememberTurn, retrievalQuery, contextPrompt, audioPart, practiceFallback, resumeFallback } from '../server/studio.js';
+import {clearTurns, isIntroduction, earlierMatches, parseDebrief, debriefInput, debriefPrompt, resumeTerms, rememberTurn, retrievalQuery, contextPrompt, audioPart, practiceFallback, resumeFallback } from '../server/studio.js';
 import { createSegmenter, microphone } from '../client/src/lib/capture.js';
 import { AIEngine, normalizeSpeechQuery } from '../server/ai_engine.js';
 
@@ -349,4 +349,70 @@ test('short speech gets silent margins only after validating the source clip', (
     assert.deepEqual(clip.subarray(-edge),Buffer.alloc(edge));
     assert.equal(wav(Buffer.alloc(160000)).length,160044);
     assert.equal(audioPart(Buffer.alloc(3000),{padShort:true}),null);
+});
+
+test('spoken introductions stay personal even when web search is forced',()=>{
+    for(const q of ['Tell me about yourself','Tell us a little bit about your self',
+        'Please introduce yourself','Walk me through your résumé','Give me a quick intro','Who are you?']){
+        assert.ok(isIntroduction(q),q);
+        assert.equal(webPlan(q,{settings:{}},'always'),null);
+    }
+    for(const q of ['Give me a brief introduction to Java','How should I answer tell me about yourself?',
+        'Tell me about this company','Describe your hardest project']) assert.equal(isIntroduction(q),false,q);
+});
+
+test('typed and spoken intros take the active résumé across sections without a semantic lookup',async()=>{
+    const db=new RAGEngine();
+    const chunk={ownerId:'a',docId:'current',docType:'resume',filename:'practice.txt',embedding:[1,2]};
+    const parts=Array.from({length:20},(_,i)=>({...chunk,chunkIndex:i,text:'part '+i}));
+    db.chunksByOwner.set('a',[{...chunk,docId:'old',text:'OLD'},...parts,
+        {...chunk,ownerId:'b',text:'FOREIGN'},{...chunk,docType:'job_description',text:'REQUIREMENTS'}]);
+    for (const voice of [true,false]) {
+        const result=await db.retrieveContext('a','Tell me about yourself',{voice});
+        assert.equal(result.chunks[0].text,'part 0');
+        assert.equal(result.chunks.at(-1).text,'part 19');
+        assert.ok(result.chunks.every(c=>c.text.startsWith('part ') && !c.embedding));
+        assert.equal(result.sources.length,result.chunks.length);
+    }
+    assert.equal((await db.retrieveContext('a','Introduce yourself',{docIds:['other']})).chunks.length,0);
+});
+
+test('intro prompts use specific evidence, style and length without the general answer limit',async()=>{
+    const engine=new AIEngine({geminiKeys:['AIza'+'a'.repeat(35)]});
+    const calls=[];
+    engine.cascadeGemini=async(parts,options)=>{
+        calls.push(parts.join(' '));
+        options.streamCallback?.('I built QueueGarden.',true);
+        return {response:{text:()=> 'I built QueueGarden.'}};
+    };
+    const profile={settings:{detailLevel:'Concise',speakingSample:'Here is how I think about it.'},
+        context:[{question:'other',answer:'FICTIONAL JOB'}],resume:'Mira built QueueGarden'};
+    const ragContext={chunks:[{docType:'resume',text:'Mira built QueueGarden for a clinic. hello@example.com'},
+        {docType:'job_description',text:'MANAGEMENT REQUIREMENT'}],sources:[{docType:'resume'}]};
+    const streamed=[];
+    const result=await engine.generateAnswer('Tell me about yourself',null,profile,'req',s=>streamed.push(s),{ragContext});
+    assert.equal(result.grounded,true);
+    assert.equal(streamed.join(''),result.text);
+    assert.match(calls[0],/115–145 words/);
+    assert.match(calls[0],/QueueGarden for a clinic/);
+    assert.match(calls[0],/Here is how I think/);
+    assert.doesNotMatch(calls[0],/FICTIONAL JOB|MANAGEMENT REQUIREMENT|45 to 75|one short paragraph|example\.com/);
+    await engine.generateAnswer('Briefly introduce yourself',null,profile);
+    assert.match(calls[1],/55–75 words/);
+    assert.match(calls[1],/Mira built QueueGarden/);
+    profile.settings.detailLevel='Detailed';
+    await engine.generateAnswer('Walk me through your CV',null,profile);
+    assert.match(calls[2],/155–190 words/);
+});
+
+test('missing profile and unavailable AI cannot invent a candidate biography',async()=>{
+    const engine=new AIEngine();
+    const missing=await engine.generateAnswer('Introduce yourself');
+    const offline=await engine.generateAnswer('Tell me about yourself',null,{resume:'Mira studied economics.'});
+    assert.match(missing.text,/Docs/);
+    assert.match(offline.text,/retry/);
+    for(const r of [missing,offline]) {
+        assert.equal(r.grounded,false);
+        assert.doesNotMatch(r.text,/full-stack|software engineer|React|Node\.js/);
+    }
 });
