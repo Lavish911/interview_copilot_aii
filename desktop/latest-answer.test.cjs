@@ -70,6 +70,28 @@ async function run() {
             window.expected++;
             Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Go deeper').click()`);
         await visible();
+        if (width===1200) {
+            // Simulate Electron notifying React after the native window already resized.
+            await read(`void(window.copilotDesktop={
+                onChange(cb){window.changeLayout=cb;return ()=>delete window.changeLayout},
+                onStop(){return ()=>{}}, ready(){}, warmSpeech(){},
+                status:async()=>({compact:false})
+            })`);
+            client.emit('providerStatus',{isOnline:true});
+            await until("typeof window.changeLayout==='function'");
+            win.setContentSize(446,670);
+            await until("innerWidth<500 && $('.asked').getBoundingClientRect().top >= $('main').getBoundingClientRect().top-1");
+            await read("window.changeLayout({compact:true})");
+            await until("!!$('.studio.compact')");
+            await visible();
+            await read("window.changeLayout({compact:false})");
+            win.setContentSize(1200,720);
+            await until("innerWidth>1000 && $('.asked').getBoundingClientRect().top >= $('main').getBoundingClientRect().top-1");
+            await visible();
+            await read("delete window.copilotDesktop");
+            client.emit('providerStatus',{isOnline:true});
+            await until("!$('.desktop-bar')");
+        }
         if (width<920) {
             await read("$('.asked .turn-jump').click()");
             await until("$('.composer').getBoundingClientRect().top < $('main').getBoundingClientRect().top+160");

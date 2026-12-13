@@ -103,7 +103,8 @@ export default function App() {
             return;
         }
         if(!turnId) return;
-        // Follow the start of each turn once. Streaming chunks must not interrupt reading.
+        // The desktop compact flag can arrive after the width breakpoint changes.
+        // Re-align after either layout change, but never on each streamed chunk.
         const narrow = window.matchMedia('(max-width: 920px)');
         function revealTurn() {
             latest.current?.scrollIntoView({block:'start',behavior:'instant'});
@@ -111,7 +112,7 @@ export default function App() {
         revealTurn();
         narrow.addEventListener('change',revealTurn);
         return ()=>narrow.removeEventListener('change',revealTurn);
-    },[tab,turnId,error,needsCompany]);
+    },[tab,turnId,error,needsCompany,windowState.compact]);
     const [mockSeed,setMockSeed] = useState('');
     const openStealthPip = useCallback(async () => {
         if ('documentPictureInPicture' in window) {

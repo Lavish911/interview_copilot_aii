@@ -1,8 +1,8 @@
 import {useState} from 'react';
 import {Pin, Shield, PanelRight, Minus, CircleHelp} from 'lucide-react';
 
-const bridge = window.copilotDesktop;
 export default function DesktopBar({state}) {
+    const bridge = window.copilotDesktop;
     const [help,showHelp] = useState(false);
     return <div className="desktop-bar">
         <div className="row">
