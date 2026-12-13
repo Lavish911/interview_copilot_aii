@@ -381,10 +381,10 @@ async function runUnitTests() {
     const liveHealth = liveSuccessEngine.getProviderHealth();
     assert(
         liveRes.provider === 'gemini' &&
-        liveRes.model === 'gemini-2.5-flash' &&
+        liveRes.model === 'gemini-4-hydrogen' &&
         liveHealth.gemini.liveVerified === true &&
-        liveHealth.gemini.verifiedModel === 'gemini-2.5-flash' &&
-        liveRes.diagnostics.tier2_gemini.model === 'gemini-2.5-flash' &&
+        liveHealth.gemini.verifiedModel === 'gemini-4-hydrogen' &&
+        liveRes.diagnostics.tier2_gemini.model === 'gemini-4-hydrogen' &&
         !JSON.stringify(liveRes.diagnostics).includes(SYNTHETIC_GEMINI_KEY_AUTH) &&
         !JSON.stringify(liveHealth).includes(SYNTHETIC_GEMINI_KEY_AUTH),
         "23. Diagnostics & Health record active model and do not expose credentials or personal data"

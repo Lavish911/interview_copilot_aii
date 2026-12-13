@@ -4,12 +4,28 @@ import OpenAI from 'openai';
 import { GoogleGenAI } from '@google/genai';
 import { buildGroundedRAGPrompt, sanitizeRetrievedText } from './rag_engine.js';
 
-export const CANONICAL_GEMINI_MODELS = Object.freeze([
-    "gemini-2.5-flash",
-    "gemini-2.5-flash-lite",
-    "gemini-2.0-flash",
-    "gemini-2.0-flash-lite"
-]);
+export const HYDROGEN = 'gemini-4-hydrogen';
+const FAST = 'gemini-3.5-flash-lite';
+const SEARCH = 'gemini-2.5-flash-lite';
+export const CANONICAL_GEMINI_MODELS = Object.freeze([HYDROGEN, FAST, 'gemini-3.8-flash', SEARCH]);
+
+// Free-tier service policy. Choose one credential at startup, never pool
+// independent project quotas. Actual billing tier is controlled by Google.
+export function freeGeminiConfig(env) {
+    const ordered=[env.GEMINI_API_KEY,env.GEMINI_API_KEY_SECONDARY,
+        ...Array.from({length:20},(_,i)=>env['GEMINI_API_KEY_'+(i+1)])];
+    const key=ordered.find(k=>validateGeminiCredentialFormat(k).valid);
+    return {geminiKeys:key?[key.trim()]:[],embeddingProvider:'gemini',
+        geminiEmbeddingModels:['gemini-embedding-001'],fallbackModels:CANONICAL_GEMINI_MODELS};
+}
+
+function modelThinking(model,options) {
+    if (model===HYDROGEN) return {thinkingLevel:options.reasoning==='medium'?'MEDIUM':'LOW'};
+    if (model==='gemini-3.8-flash') return {thinkingLevel:'LOW'};
+    if (model.startsWith('gemini-2.5')) return {thinkingBudget:0};
+    return undefined;
+}
+
 
 export const CANONICAL_GEMINI_EMBEDDING_MODELS = Object.freeze(
     process.env.GEMINI_EMBEDDING_MODEL
@@ -323,27 +339,6 @@ export class AIEngine {
         this.deadKeyReasons.set(key, reason);
     }
 
-    _releaseOldestTransientKeyIfAllCoolingDown(validKeys) {
-        if (validKeys.some(k => !this.isKeyDead(k))) return;
-        let oldestKey = null;
-        let oldestTs = Infinity;
-        for (const k of validKeys) {
-            if (this.deadKeyReasons.get(k) === 'transient') {
-                const ts = this.deadKeyTimestamps.get(k) || 0;
-                if (ts < oldestTs) {
-                    oldestTs = ts;
-                    oldestKey = k;
-                }
-            }
-        }
-        if (oldestKey) {
-            this.deadKeyTimestamps.delete(oldestKey);
-            this.deadKeyReasons.delete(oldestKey);
-            const idx = this.uniqueGeminiKeys.indexOf(oldestKey);
-            if (idx !== -1) this.globalKeyIndex = idx;
-        }
-    }
-
     getProviderHealth() {
         const validFormatKeys = this.uniqueGeminiKeys.filter(k => validateGeminiCredentialFormat(k).valid);
         const activeKeys = validFormatKeys.filter(k => !this.isKeyDead(k));
@@ -415,33 +410,31 @@ export class AIEngine {
     // Use a separate request so that the search tool never receives uploaded files,
     // conversation history, a style sample or the ordinary interview system prompt.
     async searchPublic(plan, settings={}, signal) {
-        const keys=this.uniqueGeminiKeys.filter(k=>validateGeminiCredentialFormat(k).valid && !this.isKeyDead(k));
+        if (signal?.aborted) return null;
         const release=await releasePage(plan.question,signal);
-        const proven=this.lastSearchKey || this.lastGenerationKey;
-        if(proven && keys.includes(proven)) keys.unshift(...keys.splice(keys.indexOf(proven),1));
-        const models=keys.length&&!release?['gemini-2.5-flash-lite','gemini-3.1-flash-lite','gemini-2.5-flash']:[];
-        for(let i=0;i<models.length && !signal?.aborted;i++){
-            const keyIndex=i%keys.length;
+        // Hydrogen has no free Google Search grounding. Never attach the tool
+        // to it or to a non-eligible fallback model.
+        const key=this.uniqueGeminiKeys.find(k=>validateGeminiCredentialFormat(k).valid && !this.isKeyDead(k));
+        if(key && !release && !signal?.aborted){
             const controller=new AbortController();
             const abort=()=>controller.abort();
             signal?.addEventListener('abort',abort,{once:true});
             try{
-                const client=new this.GoogleGenAIClass({apiKey:keys[keyIndex]});
+                const client=new this.GoogleGenAIClass({apiKey:key});
                 const result=await withTimeout(client.models.generateContent({
-                    model:models[i],contents:webPrompt(plan,settings),
+                    model:SEARCH,contents:webPrompt(plan,settings),
                     config:{tools:[{googleSearch:{}}],abortSignal:controller.signal}
                 }),7800,'SEARCH_TIMEOUT',controller);
                 const evidence=webEvidence(result.candidates?.[0]?.groundingMetadata);
                 const text=(typeof result.text==='function'?result.text():result.text)?.trim();
                 if(!signal?.aborted && text && evidence.sources.length){
-                    this.lastSearchKey=keys[keyIndex];
-                    return {text,model:models[i],...evidence,engine:'Google Search'};
+                    return {text,model:SEARCH,...evidence,engine:'Google Search'};
                 }
             }catch(error){
                 if(signal?.aborted) return null;
                 const {category}=classifyError(error);
                 if(category==='SAFETY_BLOCK') return null;
-                console.warn('[search]',models[i],category);
+                console.warn('[search]',SEARCH,category);
             }finally{signal?.removeEventListener('abort',abort);}
         }
         const page=release || await referencePage(plan,signal);
@@ -470,15 +463,15 @@ export class AIEngine {
             throw err;
         }
 
-        this._releaseOldestTransientKeyIfAllCoolingDown(validKeys);
 
         let lastError = null;
         let lastClassification = null;
 
-        // Prefer the smaller model for short dictation clips and concise live replies.
-        const models = options.transcription || options.fastAnswer
-            ? [...this.fallbackModels].sort((a,b) => Number(b === 'gemini-2.5-flash-lite') - Number(a === 'gemini-2.5-flash-lite'))
+        // Keep clip transcription on Flash-Lite. Voice answers use Hydrogen LOW.
+        const models = options.transcription
+            ? [...this.fallbackModels].sort((a,b)=>Number(b===FAST)-Number(a===FAST))
             : this.fallbackModels;
+        let delivered=false;
         const consumeStream = async (iterable, attemptAbortController) => {
             let fullText = "";
             let isFirst = true;
@@ -491,6 +484,7 @@ export class AIEngine {
                 const chunkText = typeof chunk.text === 'function' ? chunk.text() : (chunk.text || "");
                 if (!chunkText) continue;
                 fullText += chunkText;
+                delivered=true;
                 if (streamCallback(chunkText, isFirst) === false) {
                     attemptAbortController.abort();
                     break;
@@ -537,10 +531,11 @@ export class AIEngine {
                         }
                     }
 
+                    const thinkingConfig=modelThinking(modelName,options);
                     const callConfig = {
                         safetySettings: SAFETY_CONFIG,
                         abortSignal: attemptAbortController.signal,
-                        ...(modelName.startsWith('gemini-2.5') ? { thinkingConfig: { thinkingBudget: 0 } } : {})
+                        ...(thinkingConfig ? {thinkingConfig} : {})
                     };
 
                     const checkSafetyCandidate = (candidates) => {
@@ -613,9 +608,12 @@ export class AIEngine {
 
                     return {
                         response: { text: () => resultData.responseText, candidates: resultData.responseCandidates },
-                        model: modelName
+                        model: modelName,
+                        thinkingLevel: thinkingConfig?.thinkingLevel
                     };
                 } catch (error) {
+                    // Never splice a different model into a partially delivered answer.
+                    if (delivered || options.signal?.aborted) throw error;
                     if (error.isSafety && !isSafetyRetry) {
                         return await this.cascadeGemini(promptParts, { ...options, isSafetyRetry: true });
                     }
@@ -695,7 +693,6 @@ export class AIEngine {
             const validKeys = this.uniqueGeminiKeys.filter(k => validateGeminiCredentialFormat(k).valid);
             if (validKeys.length === 0) throw new Error("GEMINI_CREDENTIAL_FORMAT_INVALID");
 
-            this._releaseOldestTransientKeyIfAllCoolingDown(validKeys);
 
             let lastError = null;
             for (let loopCount = 0; loopCount < this.uniqueGeminiKeys.length; loopCount++) {
@@ -919,14 +916,17 @@ export class AIEngine {
                     );
                 }
 
-                const result = await this.cascadeGemini(promptParts, { requestId, streamCallback, signal, timeoutMs, fastAnswer: options?.fastAnswer && detailLevel !== 'Detailed' && !image });
+                const complex=detailLevel==='Detailed' || image ||
+                    /\b(?:system design|design (?:an?|the) |debug|implement|write (?:a |the )?(?:code|function)|time complexity|space complexity|multi.step|optimi[sz]e|in detail)\b/i.test(cleanedTranscript);
+                const result = await this.cascadeGemini(promptParts, {requestId,streamCallback,signal,timeoutMs,
+                    fastAnswer:options?.fastAnswer && !complex,reasoning:complex?'medium':'low'});
                 const response = await result.response;
                 const text = typeof response.text === 'function' ? response.text() : (response.text || "");
 
                 diagnostics.tier2_gemini.success = true;
                 diagnostics.tier2_gemini.model = result.model;
                 diagnostics.rag.grounded = hasRetrievedChunks;
-                return { text, provider: 'gemini', isOffline: false, model: result.model, grounded: hasRetrievedChunks, ragSources, diagnostics };
+                return { text, provider: 'gemini', isOffline: false, model: result.model, thinkingLevel:result.thinkingLevel, grounded: hasRetrievedChunks, ragSources, diagnostics };
             } catch (err) {
                 diagnostics.tier2_gemini.error = {
                     category: err.classification?.category || 'CASCADE_EXHAUSTED',

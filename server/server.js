@@ -14,7 +14,7 @@ import fs from 'fs';
 import { spawn } from 'child_process';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { AIEngine, FastEngine, validateGeminiCredentialFormat, validateOpenAICredentialFormat, normalizeSpeechQuery } from './ai_engine.js';
+import { AIEngine, FastEngine, freeGeminiConfig, normalizeSpeechQuery } from './ai_engine.js';
 import { RAGEngine, normalizeDocumentText } from './rag_engine.js';
 
 const require = createRequire(import.meta.url);
@@ -74,46 +74,9 @@ function isOriginAllowed(origin) {
     return ['.vercel.app', '.onrender.com', '.run.app', '.aistudio.google.com', '.googleusercontent.com'].some(suffix => origin.endsWith(suffix));
 }
 
-function validateConfig() {
-    const openaiValidation = validateOpenAICredentialFormat(process.env.OPENAI_KEY);
-    const geminiValidation = validateGeminiCredentialFormat(process.env.GEMINI_API_KEY);
-
-    let validNumberedKeys = 0;
-    for (let i = 1; i <= 20; i++) {
-        const k = process.env[`GEMINI_API_KEY_${i}`];
-        if (k && validateGeminiCredentialFormat(k).valid) validNumberedKeys++;
-    }
-
-    console.log('┌──────────────────────────────────────────────┐');
-    console.log('│     Interview Copilot AI — Boot Check        │');
-    console.log('├──────────────────────────────────────────────┤');
-    console.log(`│ OpenAI Format:          ${openaiValidation.valid ? '✅ Valid (unverified)' : '⬚  Not configured'}     │`);
-    console.log(`│ Gemini Format:          ${geminiValidation.valid ? `✅ Valid (${geminiValidation.keyType === 'AUTHORIZATION_KEY' ? 'AQ. auth key' : 'AIza standard key'})` : '⬚  Not configured'}   │`);
-    console.log(`│ Gemini Extra Keys:      ${validNumberedKeys > 0 ? `✅ ${validNumberedKeys} valid key(s)` : '⬚  None'}            │`);
-    console.log(`│ CORS Allowed Origins:   ${ALL_ORIGINS.length} domain(s)            │`);
-    console.log('└──────────────────────────────────────────────┘');
-
-    if (!openaiValidation.valid && !geminiValidation.valid && validNumberedKeys === 0) {
-        console.warn('ℹ️  INFO: No valid AI provider keys configured. Operating in Offline Knowledge Engine mode.');
-    }
-}
-
-validateConfig();
-
-const GEMINI_KEYS = [];
-if (process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.length > 10 && !process.env.GEMINI_API_KEY.includes('your_')) {
-    GEMINI_KEYS.push(process.env.GEMINI_API_KEY);
-}
-if (process.env.GEMINI_API_KEY_SECONDARY && process.env.GEMINI_API_KEY_SECONDARY.length > 10) {
-    GEMINI_KEYS.push(process.env.GEMINI_API_KEY_SECONDARY);
-}
-for (let i = 1; i <= 20; i++) {
-    const key = process.env[`GEMINI_API_KEY_${i}`];
-    if (key && key.length > 10 && !key.includes('your_')) GEMINI_KEYS.push(key);
-}
-const UNIQUE_KEYS = [...new Set(GEMINI_KEYS)];
-
-export const aiEngine = new AIEngine({ openAIKey: process.env.OPENAI_KEY, geminiKeys: UNIQUE_KEYS });
+const freeConfig=freeGeminiConfig(process.env);
+if (!freeConfig.geminiKeys.length) console.warn('No valid Gemini credential. Only offline practice is available.');
+export const aiEngine = new AIEngine(freeConfig);
 export const ragEngine = new RAGEngine({ aiEngine });
 
 const app = express();
@@ -284,7 +247,7 @@ app.get('/health', (req, res) => {
     const health = aiEngine.getProviderHealth();
     res.json({
         status: 'ok',
-        studioVersion: 9,
+        studioVersion: 10,
         uptime: Math.floor(process.uptime()),
         providers: {
             openai: {
@@ -300,6 +263,7 @@ app.get('/health', (req, res) => {
                 keysFormatValid: health.gemini.keysFormatValid,
                 keysActive: health.gemini.keysActive,
                 liveVerified: health.gemini.liveVerified,
+                verifiedModel: health.gemini.verifiedModel,
                 status: health.gemini.status
             },
             liveAIReady: health.liveAIReady,
@@ -649,6 +613,7 @@ io.on('connection', (socket) => {
                     totalIndexedChunks: ragContext?.totalIndexedChunks || 0,
                     embeddingModel: ragContext?.queryEmbeddingModel || null,
                     provider: result.provider,
+                    thinkingLevel: result.thinkingLevel,
                     model: result.model
                 });
                 if (!result.isOffline && !/^(?:say |give |make |go deeper|explain (?:that|the trade-offs)|ask me a follow-up|tell me more)/i.test(cleanedQuestion)) session.webTopic=null;
@@ -1263,7 +1228,7 @@ app.use((err, req, res, _next) => {
 httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`\n🚀 Server listening on http://0.0.0.0:${PORT}`);
     if (!fs.existsSync(clientIndexHtml)) ensureClientBuild();
-    if (UNIQUE_KEYS.length > 0) {
+    if (freeConfig.geminiKeys.length > 0) {
         aiEngine.verifyGeminiLive()
             .then(res => {
                 if (res.success) console.log(`✅ [Startup] Gemini live verification succeeded: Ready for live AI responses.`);

@@ -59,8 +59,8 @@ The [answer panel](client/src/components/SuggestionPanel.jsx) distinguishes thre
 
 1. **Index the document.** The [uploader](client/src/components/ResumeUploader.jsx) accepts pasted text or a file. The [Express server](server/server.js) parses PDF, DOCX, TXT and Markdown, with a 5 MB file limit. Image transcription requires a vision provider.
 2. **Find related passages.** The [retrieval engine](server/rag_engine.js) splits text into overlapping chunks, removes duplicates and stores embeddings by session. At question time it ranks that session’s passages by cosine similarity.
-3. **Generate the answer.** For text questions, the [AI engine](server/ai_engine.js) tries configured OpenAI and Gemini providers in that order, then falls back to the built-in library. Image prompts use the Gemini path. Embedding selection is separate from answer generation.
-4. **Show the evidence.** The [workspace](client/src/App.jsx) sends a `question` event. OpenAI and Gemini can stream `answerChunk` events. The server sends `rag:contextUsed` with the retrieval status and `answer` with the final text. The server keeps up to 80 short text exchanges in memory per connection. It sends the latest four and up to two matching older exchanges for follow-ups. Clearing the conversation, disconnecting or removing a document clears this context.
+3. **Generate the answer.** The [AI engine](server/ai_engine.js) starts with [Gemini 4 Hydrogen](https://aistudio.google.com/docs/whats-new-gemini-4-hydrogen). Normal questions use low thinking effort. Detailed answers, images and implementation tasks use medium effort. Flash models provide alternatives when Hydrogen is unavailable. Audio clips start with Gemini 3.5 Flash-Lite. The standard server disables OpenAI and uses Gemini Embedding 001 for document indexing.
+4. **Show the evidence.** The [workspace](client/src/App.jsx) sends a `question` event. Gemini can stream `answerChunk` events. The server sends `rag:contextUsed` with the retrieval status and `answer` with the final text. The server keeps up to 80 short text exchanges in memory per connection. It sends the latest four and up to two matching older exchanges for follow-ups. Clearing the conversation, disconnecting or removing a document clears this context.
 
 ## Practice modes
 
@@ -89,7 +89,7 @@ Set **Company** in the interview settings. Try “What do you know about this co
 
 **Web search** starts on **Auto** for company and current questions. **All public questions** allows lookup for general topics too. Use **Off** for private practice. The search request includes the public question, its topic or company, the date and language and length preferences. It excludes uploaded files, screenshots, the style sample and private chat history. Filters are best effort, so keep confidential information out of search questions.
 
-Google Search through Gemini requires a supported model and quota. Usage can be billable under your provider plan. No separate search key is required. If Google returns no links for a general company overview, the server may look up the public company name on Wikipedia and label the resulting source. Time-sensitive questions skip this fallback. For common JavaScript release questions, the app checks the Node.js release index or the npm registry before trying general web search. Links from the provider appear with the answer, in Review and in exports. If no usable web source comes back, the app keeps your question available for retry. Regular questions can still use streaming answers. **Go deeper**, **Make that shorter** and **Ask me a follow-up** adapt the conversation.
+Search runs separately on Gemini 2.5 Flash-Lite where the project has access and free grounding quota. Hydrogen does not receive a search tool. No separate search key is needed. If Google returns no links for a general company overview, the server may look up the public company name on Wikipedia and label the resulting source. Time-sensitive questions skip this fallback. For common JavaScript release questions, the app checks the Node.js release index or the npm registry before trying general web search. Links from the provider appear with the answer, in Review and in exports. If no usable web source comes back, the app keeps your question available for retry. Regular questions can still use streaming answers. **Go deeper**, **Make that shorter** and **Ask me a follow-up** adapt the conversation.
 
 ## Run locally
 
@@ -105,13 +105,11 @@ npm run dev
 
 Open `http://localhost:3000`. The server serves the built React client. Run `npm run build` again after changing the frontend, or run `npm --prefix client run dev` in a second terminal for live edits.
 
-With no provider keys, the local server can answer some common questions using its built-in library. Indexing and semantic search need a working embedding provider. To enable them, copy [.env.example](.env.example) to `.env` at the repository root, configure a provider and restart the server. Keep keys on the server.
+With no provider keys, the local server can answer some common questions using its built-in library. Indexing and semantic search need a working embedding provider. To enable them, copy [.env.example](.env.example) to `.env` at the repository root, set a free-tier Gemini key and restart the server. Keep keys on the server.
 
 | Setting | Purpose |
 | --- | --- |
-| `GEMINI_API_KEY`, `OPENAI_KEY` | Configure either or both providers. Additional Gemini keys can use numbered suffixes such as `GEMINI_API_KEY_1`. |
-| `RAG_EMBEDDING_PROVIDER` | `auto` tries Gemini first and OpenAI second. Choose `gemini` or `openai` to use a single provider. |
-| `GEMINI_EMBEDDING_MODEL`, `OPENAI_EMBEDDING_MODEL` | Override the default embedding models, `gemini-embedding-001` and `text-embedding-3-small`. |
+| `GEMINI_API_KEY` | Use a Google project on the free tier with billing disabled. The server selects one key at startup. If the primary is missing or malformed, it checks `GEMINI_API_KEY_SECONDARY` and numbered entries in order. Quota errors never switch projects. |
 | `RAG_CHUNK_SIZE`, `RAG_CHUNK_OVERLAP` | Defaults of 800 and 150 characters. |
 | `RAG_TOP_K`, `RAG_MIN_SCORE` | Retrieve up to four passages with similarity of at least 0.30 by default. |
 | `RAG_MAX_CHUNKS_PER_DOC` | The engine defaults to 150 chunks. The example environment sets 200. |
@@ -135,7 +133,7 @@ curl http://localhost:3000/api/rag/query \
 
 Use audio only with everyone's permission and where assistance is allowed. On the website, microphone dictation uses browser speech recognition, which may rely on an external service. For tab audio, use HTTPS or localhost, select a tab and enable audio sharing. Supported desktop Chromium browsers (135+) can use the browser speech service with the selected tab's audio track. When live tab recognition is unavailable or you select the clips option, the [capture module](client/src/lib/capture.js) sends short audio clips through the server to Gemini. Browser support and network speed affect latency. Tab video is not sent with the audio. Attach or capture a screenshot separately and explicitly submit it with Answer or Enter.
 
-Use fictional or redacted material for practice. Configured providers can receive questions, document text, retrieved passages and images. Server-side session IDs separate working sets. The HTTP API accepts a client-supplied session ID, so this mechanism alone cannot authenticate a user.
+Confirm your project tier in Google AI Studio. The server cannot check billing from a key. [Model availability and free quotas](https://aistudio.google.com/docs/pricing) can change. Google’s [unpaid service terms](https://aistudio.google.com/docs/terms) restrict submitting personal, sensitive or confidential information. Use fictional or redacted material for practice. Configured providers can receive questions, document text, retrieved passages and images. Server-side session IDs separate working sets. The HTTP API accepts a client-supplied session ID, so this mechanism alone cannot authenticate a user.
 
 The default index lives in memory. Disconnecting a socket clears its document scope. Standalone HTTP sessions have no socket disconnect event. Remove a document with `DELETE /api/rag/documents/:docId` using its original session ID. Setting `RAG_VECTOR_STORE_PATH` writes snapshots to disk that can include document text and vectors.
 

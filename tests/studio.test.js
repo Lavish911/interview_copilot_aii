@@ -7,7 +7,7 @@ import { RAGEngine } from '../server/rag_engine.js';
 import {routeCaption} from '../client/src/lib/questions.js';
 import {clearTurns, isIntroduction, earlierMatches, parseDebrief, debriefInput, debriefPrompt, resumeTerms, rememberTurn, retrievalQuery, contextPrompt, audioPart, practiceFallback, resumeFallback } from '../server/studio.js';
 import { createSegmenter, microphone } from '../client/src/lib/capture.js';
-import { AIEngine, normalizeSpeechQuery } from '../server/ai_engine.js';
+import { AIEngine, freeGeminiConfig, normalizeSpeechQuery } from '../server/ai_engine.js';
 
 test('short follow-ups use recent context, unrelated queries stay separate', () => {
     const state = {context: [], settings: {language:'Hindi'}};
@@ -91,7 +91,7 @@ test('dictation tries Flash Lite first without changing general answer routing',
     const engine = new AIEngine({GoogleGenAIClass: FakeProvider, geminiKeys:['AIza'+'a'.repeat(35)]});
     await engine.cascadeGemini(['dictate'], {transcription:true});
     await engine.cascadeGemini(['answer']);
-    assert.deepEqual(calls,['gemini-2.5-flash-lite','gemini-2.5-flash']);
+    assert.deepEqual(calls,['gemini-3.5-flash-lite','gemini-4-hydrogen']);
 });
 
 test('code review preserves newlines, indentation and repeated words', () => {
@@ -291,7 +291,8 @@ test('web tool uses search and does not pass an ungrounded completion off as res
     const controller=new AbortController();
     controller.abort();
     assert.equal(await engine.searchPublic(plan,{},controller.signal),null);
-    assert.equal(calls.length,4);
+    assert.equal(calls.length,2);
+    assert.ok(calls.every(call=>call.model==='gemini-2.5-flash-lite'));
 });
 
 test('company fallback is restricted to a fixed reference host and stable questions',async()=>{
@@ -422,4 +423,64 @@ test('missing profile and unavailable AI cannot invent a candidate biography',as
         assert.equal(r.grounded,false);
         assert.doesNotMatch(r.text,/full-stack|software engineer|React|Node\.js/);
     }
+});
+
+test('deployed provider uses a single free project, even with alternate keys and a configured OpenAI secret', async()=>{
+    const primary='AIza'+'a'.repeat(35);
+    const secondary='AIza'+'b'.repeat(35);
+    const free=freeGeminiConfig({GEMINI_API_KEY:primary,GEMINI_API_KEY_1:secondary,
+        OPENAI_KEY:'sk-'+'x'.repeat(35),GEMINI_EMBEDDING_MODEL:'other',RAG_EMBEDDING_PROVIDER:'openai'});
+    assert.deepEqual(free.geminiKeys,[primary]);
+    assert.deepEqual(freeGeminiConfig({GEMINI_API_KEY_1:secondary}).geminiKeys,[secondary]);
+    assert.deepEqual(free.geminiEmbeddingModels,['gemini-embedding-001']);
+    assert.equal(free.embeddingProvider,'gemini');
+    assert.deepEqual(free.fallbackModels,['gemini-4-hydrogen','gemini-3.5-flash-lite','gemini-3.8-flash','gemini-2.5-flash-lite']);
+    const used=[];
+    class Exhausted {
+        constructor({apiKey}){used.push(apiKey);}
+        models={generateContent:async()=>{throw Object.assign(new Error('quota'),{status:429});}};
+    }
+    const engine=new AIEngine({...free,GoogleGenAIClass:Exhausted});
+    assert.equal(engine.openaiClient,null);
+    await assert.rejects(engine.cascadeGemini(['test']),/QUOTA_EXHAUSTED/);
+    assert.deepEqual([...new Set(used)],[primary]);
+    const n=used.length;
+    await assert.rejects(engine.cascadeGemini(['retry']));
+    assert.equal(used.length,n);
+});
+
+test('Hydrogen streams LOW for short speech and selects MEDIUM for implementation and detailed replies',async()=>{
+    const calls=[];
+    class Fake {
+        models={
+            generateContent:async req=>{calls.push(req);return {text:'Answer'};},
+            generateContentStream:async function*(req){calls.push(req);yield {text:'Work'};yield {text:'s'};}
+        };
+    }
+    const engine=new AIEngine({GoogleGenAIClass:Fake,geminiKeys:['AIza'+'a'.repeat(35)]});
+    const parts=[];
+    const result=await engine.generateAnswer('What is an API?',null,{},'voice',s=>parts.push(s),{fastAnswer:true});
+    assert.equal(result.text,parts.join(''));
+    assert.equal(result.model,'gemini-4-hydrogen');
+    assert.equal(result.thinkingLevel,'LOW');
+    await engine.generateAnswer('Implement a queue',null,{},'code');
+    await engine.generateAnswer('Explain indexes',null,{settings:{detailLevel:'Detailed'}},'detail');
+    assert.deepEqual(calls.map(c=>c.config.thinkingConfig),[{thinkingLevel:'LOW'},{thinkingLevel:'MEDIUM'},{thinkingLevel:'MEDIUM'}]);
+    assert.ok(calls.every(c=>c.model==='gemini-4-hydrogen'&&!c.config.tools));
+});
+
+test('Hydrogen unavailable falls back on the same project and reports actual model',async()=>{
+    const seen=[];
+    class Fake {
+        models={generateContent:async req=>{
+            seen.push(req.model);
+            if (req.model==='gemini-4-hydrogen') throw Object.assign(new Error('not found'),{status:404});
+            return {text:'Fallback answer'};
+        }};
+    }
+    const engine=new AIEngine({GoogleGenAIClass:Fake,geminiKeys:['AIza'+'a'.repeat(35)]});
+    const result=await engine.generateAnswer('Explain a queue');
+    assert.deepEqual(seen,['gemini-4-hydrogen','gemini-3.5-flash-lite']);
+    assert.equal(result.model,'gemini-3.5-flash-lite');
+    assert.equal(result.thinkingLevel,undefined);
 });
