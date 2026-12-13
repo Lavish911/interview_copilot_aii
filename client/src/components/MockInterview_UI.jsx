@@ -1,5 +1,5 @@
 import {correctSpeech} from '../lib/dictation';
-import {microphone} from '../lib/capture';
+import {dictateAudio} from '../lib/capture';
 import React, { useState, useEffect, useRef } from 'react';
 import ReactMarkdown from 'react-markdown';
 import { loadLocal, saveLocal, STORAGE_KEYS } from '../lib/storage';
@@ -30,7 +30,7 @@ const MockInterviewUI = ({ socket, onExit, seed, connected, language, vocabulary
         if (listening) return stop();
         window.speechSynthesis?.cancel();
         try {
-            recorder.current=microphone(language||'en-US', raw=>setPartial(spelling.current(raw)),
+            recorder.current=dictateAudio(socket,language||'en-US', raw=>setPartial(spelling.current(raw)),
                 text=>setAnswer(prev=>(prev+' '+spelling.current(text)).trim().slice(0,5000)),
                 error=>{stop();toast(error,'error');});
             setListening(true);
@@ -171,7 +171,7 @@ const MockInterviewUI = ({ socket, onExit, seed, connected, language, vocabulary
                             className="w-full h-32 rounded-lg border p-3 text-[13px] leading-relaxed resize-none"
                             style={{ background: 'var(--surface-2)', borderColor: 'var(--border)', color: 'var(--text)' }}
                         />
-                        {!feedback && <div className="row wrap mt-2"><button className="pill" disabled={loading} onClick={dictate}>{listening?'Stop dictation':'Dictate answer'}</button>
+                        {!feedback && <div className="row wrap mt-2"><button className="pill" disabled={loading||!connected} onClick={dictate}>{listening?'Stop dictation':'Dictate answer'}</button>
                             <button className="link" disabled={listening} onClick={()=>speakText(question)}>Read question aloud</button>
                             {partial && <p className="small">{partial}</p>}</div>}
                         {!feedback && (

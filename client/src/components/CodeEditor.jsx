@@ -47,7 +47,7 @@ const CodeEditor = ({onReview}) => {
             <div className="card overflow-hidden flex flex-col min-h-[480px]">
                 <div className="flex-1 grid grid-cols-1 lg:grid-cols-5 min-h-0">
                     <div className="lg:col-span-3 border-b lg:border-b-0 lg:border-r min-h-[300px]" style={{ borderColor:'var(--border)'}}>
-                        <Editor height="440px" defaultLanguage="javascript" theme="vs-dark" value={code} onChange={(v)=>setCode(v??'')} options={{ minimap:{enabled:false}, fontSize:13, scrollBeyondLastLine:false, padding:{top:12}, automaticLayout:true }} />
+                        {window.copilotDesktop ? <textarea className="desktop-code" aria-label="JavaScript solution" spellCheck={false} value={code} onChange={e=>setCode(e.target.value)}/> : <Editor height="440px" defaultLanguage="javascript" theme="vs-dark" value={code} onChange={(v)=>setCode(v??'')} options={{ minimap:{enabled:false}, fontSize:13, scrollBeyondLastLine:false, padding:{top:12}, automaticLayout:true }} />}
                     </div>
                     <div className="lg:col-span-2 flex flex-col min-h-[180px]" style={{ background:'var(--surface-2)'}}>
                         <div className="px-4 py-2.5 border-b flex items-center justify-between text-xs" style={{ borderColor:'var(--border)', color:'var(--text-faint)'}}>

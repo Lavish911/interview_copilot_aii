@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useRef, lazy, Suspense } from 
 import io from 'socket.io-client';
 import {Home, Mic, Braces, FileText, BookOpen, Settings, Headphones, Sun, Moon, AudioLines, Download, FileStack, Trash2} from 'lucide-react';
 
+import DesktopBar from './components/DesktopBar';
 import Dashboard from './components/Dashboard';
 const MockInterviewUI = lazy(() => import('./components/MockInterview_UI'));
 const ResumeAnalyzer = lazy(() => import('./components/ResumeAnalyzer'));
@@ -19,6 +20,7 @@ import { loadLocal, saveLocal, STORAGE_KEYS } from './lib/storage';
 
 // Resolve backend URL across Vercel (Render backend), Vite dev (port 5173 -> 3000), and unified same-origin (AI Studio / Render full-stack)
 function resolveBackendUrl() {
+    if (window.copilotDesktop) return 'https://interview-copilot-aii.onrender.com';
     if (import.meta.env.VITE_SOCKET_URL) {
         return import.meta.env.VITE_SOCKET_URL.replace(/\/+$/, '');
     }
@@ -58,6 +60,16 @@ export default function App() {
     const [needsCompany,requireCompany]=useState(false);
     const [companyDraft,editCompany]=useState('');
     const [connected,setConnected] = useState(socket.connected);
+    const desktop = window.copilotDesktop;
+    const [windowState,setWindowState] = useState({});
+    useEffect(()=>{
+        if (!desktop) return;
+        const unsubscribe=desktop.onChange(setWindowState);
+        desktop.status().then(setWindowState);
+        const stop=desktop.onStop(()=>window.speechSynthesis?.cancel());
+        return ()=>{unsubscribe();stop();};
+    },[desktop]);
+    useEffect(()=>{desktop?.ready(connected);},[desktop,connected]);
     const [provider,setProvider] = useState(null);
     const [docs,setDocs] = useState([]);
     const [vocabulary,setVocabulary]=useState([]);
@@ -244,7 +256,7 @@ export default function App() {
     </div>;
     const closeFloat=()=>{pipWindow?.close();setIsStealth(false);setPipWindow(null);};
 
-    return <div className="studio">
+    return <div className={'studio'+(windowState.compact?' compact':'')}>
         <Toaster/>
         {modal==='setup' && <ToneSettings socket={socket} languages={Object.keys(languages)} onClose={closeSettings}/>}
         {modal==='docs' && <ResumeUploader socket={socket} documents={docs} apiBaseUrl={API_BASE_URL} onClose={()=>setModal('')}/>}
@@ -258,6 +270,7 @@ export default function App() {
                 <span>{prefs.company==='General Tech'?'Set company':prefs.company} · {prefs.language}</span><button onClick={setup}>Edit profile ↗</button></div>
         </aside>
         <div className="workspace">
+            {desktop && <DesktopBar state={windowState}/>}
             <header className="topbar">
                 <div className="row"><AudioLines className="mobile-mark"/><span className={'led '+(connected&&provider?.isOnline?'ok':'')}/>{engine}</div>
                 <div className="row">
@@ -281,7 +294,7 @@ export default function App() {
                                     <label className="small">Company name
                                         <input className="company-input" required maxLength={120} value={companyDraft} placeholder="e.g. Infosys" onChange={e=>editCompany(e.target.value)}/>
                                     </label>
-                                    <p className="fine">Save the company in this browser and search for the question below.</p>
+                                    <p className="fine">Save the company on this device and search for the question below.</p>
                                     <div className="row wrap"><button className="pill main" disabled={busy||!connected||!draft.trim()||!companyDraft.trim()}>Save and answer</button>
                                     <button className="link" type="button" onClick={()=>requireCompany(false)}>Cancel</button></div>
                                 </form>}
@@ -290,12 +303,12 @@ export default function App() {
                             <div className="stack min-w-0">
                                 {active && <div className="asked">{active.question}</div>}
                                 <SuggestionPanel key={active?.at || 'empty'} suggestions={active?.answer||''} loading={busy} searching={active?.searching}
-                                    onPopOut={isStealth?closeFloat:openStealthPip} ragContext={active?.ctx} documentsCount={docs.length} onManageDocs={openDocs}/>
+                                    onPopOut={desktop?desktop.compact:isStealth?closeFloat:openStealthPip} ragContext={active?.ctx} documentsCount={docs.length} onManageDocs={openDocs}/>
                                 {active?.answer && !busy && <div className="row wrap">
                                     {['Give a concrete example','Make that shorter','Go deeper','Ask me a follow-up'].map(q=>
                                         <button key={q} className="pill" disabled={!connected||replyListening} onClick={()=>ask(q)}>{q}</button>)}
                                 </div>}
-                                {!busy && turns[0]?.at===active?.at && active && <MyAnswer key={active.at} turn={turns[0]} {...{connected,source,vocabulary}}
+                                {!busy && turns[0]?.at===active?.at && active && <MyAnswer key={active.at} turn={turns[0]} {...{socket,connected,source,vocabulary}}
                                     language={languages[prefs.language]||'en-US'} glossary={prefs.glossary} onReply={saveReply} onListening={setReplyListening}/>}
                             </div>
                         </div>

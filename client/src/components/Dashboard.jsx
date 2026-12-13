@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {ArrowUpRight, ArrowRight, Mic, FileText, SlidersHorizontal, Plus, Headphones, Braces, Search} from 'lucide-react';
+import {Download, ArrowUpRight, ArrowRight, Mic, FileText, SlidersHorizontal, Plus, Headphones, Braces, Search} from 'lucide-react';
 
 const bank = [
     ['Behavioral','Tell me about a decision you made with incomplete information.'],
@@ -40,7 +40,9 @@ export default function Dashboard({navigate,setup,prefs,openDocs,docs,turns}) {
     const [all,expand]=useState(false);
     const matches=bank.filter(([tag,q])=>(group==='All'||group===tag)&&(q+' '+tag).toLowerCase().includes(query.toLowerCase().trim()));
     return <div className="shell home">
-        <div className="row spread wrap mb-5"><h1>Practice room</h1><button onClick={setup} className="pill"><SlidersHorizontal/>{prefs.role.slice(0,32)}</button></div>
+        <div className="row spread wrap mb-5"><h1>Practice room</h1><div className="row wrap">
+            {!window.copilotDesktop && <a className="pill" href="https://github.com/Lavish911/interview_copilot_aii/releases/latest/download/Interview-Copilot-Setup.exe" title="Download Windows x64 installer"><Download/> Windows app</a>}
+            <button onClick={setup} className="pill"><SlidersHorizontal/>{prefs.role.slice(0,32)}</button></div></div>
         <section className="hero">
             <Soundprint/>
             <div className="eyebrow">Live interview copilot</div>

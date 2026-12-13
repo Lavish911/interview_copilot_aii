@@ -94,24 +94,46 @@ export function microphone(language, partial, commit, fail, track = null) {
     };
 }
 
-export async function tabAudio(socket, partial, commit, fail, signal) {
+// Keep the synchronous stop handle used by mock interviews and reply dictation.
+// Electron has no browser speech service. Use the same PCM transport as loopback.
+export function dictateAudio(socket, language, partial, commit, fail) {
+    if (!window.copilotDesktop) return microphone(language, partial, commit, fail);
+    const controller = new AbortController();
+    tabAudio(socket,partial,commit,fail,controller.signal,true).catch(error=>{
+        if (!controller.signal.aborted) fail(error.message);
+    });
+    return () => controller.abort();
+}
+
+export async function tabAudio(socket, partial, commit, fail, signal, mic=false) {
+    const desktop = window.copilotDesktop;
+    const label = mic ? 'microphone' : desktop ? 'system audio' : 'tab audio';
     if (!navigator.mediaDevices?.getDisplayMedia || !window.AudioWorkletNode)
         throw new Error('Shared audio requires a supported desktop browser over HTTPS.');
     const ctx = new AudioContext({ sampleRate: 16000 });
-    let stream, node, closed = false;
+    let stream, node, unsubscribe, closed = false;
     const stop = () => {
         closed = true;
+        unsubscribe?.();
         stream?.getTracks().forEach(t => t.stop());
         node?.disconnect();
         if (ctx.state !== 'closed') ctx.close().catch(() => {});
     };
     signal.addEventListener('abort', stop, {once:true});
     try {
-        stream = await navigator.mediaDevices.getDisplayMedia({video:true, audio:true});
-        if (signal.aborted) { stop(); return stop; }
-        if (!stream.getAudioTracks().length) throw new Error('Select a browser tab and enable “Share tab audio”.');
-        for (const track of stream.getTracks()) track.onended = () => { if (!closed) fail('Tab sharing ended.'); };
+        unsubscribe = desktop?.onStop(()=>{
+            stop();
+            fail('Listening stopped. Start again when ready.');
+        });
+        stream = mic
+            ? await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true},video:false})
+            : await navigator.mediaDevices.getDisplayMedia({video:true, audio:true});
+        if (desktop) stream.getVideoTracks().forEach(t=>t.stop());
+        if (closed || signal.aborted) { stop(); return stop; }
+        if (!stream.getAudioTracks().length) throw new Error(desktop ? 'No audio stream. Check Windows audio settings.' : 'Select a browser tab and enable “Share tab audio”.');
+        for (const track of stream.getTracks()) track.onended = () => { if (!closed && track.kind==='audio') fail('Audio capture ended.'); };
         await ctx.audioWorklet.addModule('/voice-frames.js');
+        if (closed) return stop;
         await ctx.resume();
         if (closed) return stop;
         const source = ctx.createMediaStreamSource(stream);
@@ -122,8 +144,8 @@ export async function tabAudio(socket, partial, commit, fail, signal) {
             if (++queued > 4) return fail('Transcription fell behind. Start sharing again.');
             chain = chain.then(async () => {
                 if (closed) return;
-                if (!socket.connected) throw new Error('Connection lost. Share your tab again after reconnecting.');
-                partial('Transcribing tab audio…');
+                if (!socket.connected) throw new Error('Connection lost. Restart listening after reconnecting.');
+                partial('Transcribing '+label+'…');
                 const delay = lastRequest + 1500 - Date.now();
                 if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay));
                 if (closed || !socket.connected) return;
@@ -136,7 +158,7 @@ export async function tabAudio(socket, partial, commit, fail, signal) {
                 }
                 if (reply.error) throw new Error(reply.error);
                 misses = 0;
-                partial('');
+                partial(reply.text ? '' : 'No words recognized. Please repeat the question.');
                 if (reply.text) commit(reply.text);
             }).catch(e => { if (!closed) fail(e.message); }).finally(() => queued--);
         });

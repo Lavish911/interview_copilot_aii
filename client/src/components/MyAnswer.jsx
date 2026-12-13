@@ -1,9 +1,9 @@
 import {useRef,useState,useEffect} from 'react';
 import {Mic,Square} from 'lucide-react';
-import {microphone} from '../lib/capture';
+import {dictateAudio} from '../lib/capture';
 import {correctSpeech} from '../lib/dictation';
 
-export default function MyAnswer({turn,source,language,vocabulary,glossary,onReply,onListening,connected}) {
+export default function MyAnswer({socket,turn,source,language,vocabulary,glossary,onReply,onListening,connected}) {
     const [partial,setPartial]=useState('');
     const [error,setError]=useState('');
     const [recording,setRecording]=useState(false);
@@ -34,7 +34,7 @@ export default function MyAnswer({turn,source,language,vocabulary,glossary,onRep
         if(recording) return stop();
         try{
             setError('');
-            capture.current=microphone(language,setPartial,t=>append.current(t),stop);
+            capture.current=dictateAudio(socket,language,setPartial,t=>append.current(t),stop);
             setRecording(true);onListening(true);
         } catch(e){stop(e.message);}
     }
@@ -45,7 +45,7 @@ export default function MyAnswer({turn,source,language,vocabulary,glossary,onRep
                 {recording?<Square/>:<Mic/>}{recording?'Stop dictation':'Dictate my answer'}
             </button>
         </div>
-        <p className="fine">{blocked?'Stop live question captions to dictate here, or type while listening.':'Use your microphone for your reply. Auto-answer waits during dictation.'} Replies stay in this tab until you request feedback.</p>
+        <p className="fine">{blocked?'Stop live question captions to dictate here, or type while listening.':'Use your microphone for your reply. Auto-answer waits during dictation.'} {window.copilotDesktop?'Gemini transcribes speech clips. Wait for your words to appear before stopping.':'Replies stay in this tab until you request feedback.'}</p>
         {recording && <p className="listening" role="status">{partial || 'Listening to your reply…'}</p>}
         {error && <p role="alert">{error}</p>}
         <textarea aria-label="My answer" rows={3} placeholder="How would you say it? Type or dictate your version." value={turn.reply||''} onChange={e=>onReply(turn.at,e.target.value,false)} />

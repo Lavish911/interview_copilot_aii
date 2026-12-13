@@ -2,7 +2,38 @@
 
 Pick a question from the practice bank, dictate your own or share audio from a browser tab. Ask follow-ups, compare answers with passages from your notes and export the conversation. The React workspace also includes mock interviews, résumé review and a JavaScript lab. A Node.js server handles retrieval and streams answers over Socket.IO.
 
-**[Open the app](https://interview-copilot-aii.vercel.app/)** · [Backend health](https://interview-copilot-aii.onrender.com/health) · [Run locally](#run-locally) · [Tests](#tests)
+**[Windows installer](https://github.com/Lavish911/interview_copilot_aii/releases/latest/download/Interview-Copilot-Setup.exe)** · [Portable EXE](https://github.com/Lavish911/interview_copilot_aii/releases/latest/download/Interview-Copilot-Portable.exe) · [Checksums and releases](https://github.com/Lavish911/interview_copilot_aii/releases/latest)
+
+**[Open the website](https://interview-copilot-aii.vercel.app/)** · [Backend health](https://interview-copilot-aii.onrender.com/health) · [Run locally](#run-locally) · [Tests](#tests)
+
+## Windows desktop
+
+Use the **installer** for a Start menu shortcut or the **portable EXE** to launch without installing. Both are Windows x64 builds. These binaries are unsigned. Check the SHA-256 against the release before running. Use **? → Check for updates** to find new versions. The website remains available separately.
+
+Open **Copilot** and choose **System audio** to transcribe computer playback or **Microphone** to dictate. Get permission before capturing any conversation. System audio includes notifications and other apps. The video track is discarded, and speech clips go to the server and Gemini after pauses. For dictation, wait for words to appear before stopping. **Capture** takes a separate screenshot for review. Send that image with **Answer** or Enter. AI features require internet access. App settings are kept locally and separate from browser settings.
+
+| Shortcut | Action |
+| --- | --- |
+| Ctrl + Shift + Space | Minimize and stop listening, or restore without restarting audio |
+| Ctrl + Shift + P | Toggle always on top |
+| Ctrl + Shift + J | Switch between compact and full size |
+| Ctrl + Shift + K | Stop listening |
+
+**Privacy** requests [Windows capture exclusion](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setwindowdisplayaffinity) for the main window. Remote access tools, other windows and some recording methods can still expose content. Never rely on it for confidentiality. Follow the rules of your meeting or interview.
+
+### Build a Windows release
+
+From the repository root on Windows with Node.js and npm installed, run
+
+```powershell
+npm install
+npm --prefix desktop ci --workspaces=false
+node --test desktop/voice.test.cjs
+npm --prefix desktop run dist
+& '.\desktop\dist\win-unpacked\Interview Copilot.exe' --self-test
+```
+
+The isolated self-test checks the bundled interface, live connection, window controls and audio processing using a generated tone without requesting access to devices. Its report is in `%TEMP%\interview-copilot-self-test.json`. The builder puts both executables in `desktop/dist`. The app bundles the Vite interface, uses a sandboxed renderer and connects to the hosted service. Provider credentials stay on the server.
 
 ## Try a question with a source
 
@@ -34,7 +65,7 @@ The [answer panel](client/src/components/SuggestionPanel.jsx) distinguishes thre
 ## Practice modes
 
 - **Home** has 20 searchable prompts. Start a mock with a prompt or bring it into Copilot.
-- **Copilot** accepts text, microphone dictation, shared tab audio and screenshots. Live captions appear while you speak. Technical terms and spellings from the active résumé are corrected before submission. Edit the draft or undo corrections before sending. Auto-answer is off by default and only submits new speech when the draft is empty, no image is attached and the previous request has finished.
+- **Copilot** accepts text, microphone dictation, shared tab audio and screenshots. Browser live captions appear while you speak. Desktop clips are transcribed after pauses. Technical terms and spellings from the active résumé are corrected before submission. Edit the draft or undo corrections before sending. Auto-answer is off by default and only submits new speech when the draft is empty, no image is attached and the previous request has finished.
 - **Mock** offers timed answers, dictation, feedback, retries and follow-ups. AI scores are practice estimates. When AI scoring is unavailable, the app gives a basic check and leaves the score blank.
 - **Résumé** compares a résumé with a target role and job description. **Code** runs JavaScript in a browser worker and can bring code into Copilot for review.
 - **Review** shows the last 80 answers in this tab. Export before reloading. Clear removes the conversation and follow-up context while keeping indexed documents. Saving mock feedback and answers in this browser is optional and limited to 50 entries.
@@ -102,7 +133,7 @@ curl http://localhost:3000/api/rag/query \
 
 ## Data handling
 
-Use audio only with everyone's permission and where assistance is allowed. Microphone dictation uses browser speech recognition, which may rely on an external service. For tab audio, use HTTPS or localhost, select a tab and enable audio sharing. Supported desktop Chromium browsers (135+) can use the browser speech service with the selected tab's audio track. When live tab recognition is unavailable or you select the clips option, the [capture module](client/src/lib/capture.js) sends short audio clips through the server to Gemini. Browser support and network speed affect latency. Tab video is not sent with the audio. Attach or capture a screenshot separately and explicitly submit it with Answer or Enter.
+Use audio only with everyone's permission and where assistance is allowed. On the website, microphone dictation uses browser speech recognition, which may rely on an external service. For tab audio, use HTTPS or localhost, select a tab and enable audio sharing. Supported desktop Chromium browsers (135+) can use the browser speech service with the selected tab's audio track. When live tab recognition is unavailable or you select the clips option, the [capture module](client/src/lib/capture.js) sends short audio clips through the server to Gemini. Browser support and network speed affect latency. Tab video is not sent with the audio. Attach or capture a screenshot separately and explicitly submit it with Answer or Enter.
 
 Use fictional or redacted material for practice. Configured providers can receive questions, document text, retrieved passages and images. Server-side session IDs separate working sets. The HTTP API accepts a client-supplied session ID, so this mechanism alone cannot authenticate a user.
 
@@ -117,6 +148,7 @@ Run these from the repository root. The live system checks are separate and can 
 | `npm run test:unit` | [Provider validation, errors and retries](tests/ai_engine.test.js) |
 | `npm run test:rag` | [Chunking, ranking, citations, document lifecycle and fallback behavior](tests/rag_engine.test.js) |
 | `npm run test:isolation` | [Two simultaneous clients and their session state](tests/isolation_two_client.js) |
+| `node --test desktop/voice.test.cjs` | [Desktop voice cancellation and late responses](desktop/voice.test.cjs) |
 | `npm run test:studio` | [Follow-ups, audio, dictation and practice fallbacks](tests/studio.test.js) |
 | `npm run test:all` | The four suites above |
 | `npm run test:system` | [End-to-end checks](tests/system_verify.js) for server health, document upload, retrieval, the socket connection and interview workflows |

@@ -2,7 +2,7 @@ import {useState, useRef, useEffect, useCallback} from 'react';
 import {Mic, AudioLines, Monitor, Paperclip, ArrowUp, X, Square} from 'lucide-react';
 import {routeCaption} from '../lib/questions';
 import {correctSpeech} from '../lib/dictation';
-import {microphone, tabAudio, liveTab, supportsTabCaptions, jpeg} from '../lib/capture';
+import {dictateAudio, tabAudio, liveTab, supportsTabCaptions, jpeg} from '../lib/capture';
 
 export default function SpeechInput({socket, connected, busy, ask, draft, setDraft, language, vocabulary, glossary, onSource, replyListening,webMode,setWebMode}) {
     const [queued,setQueued]=useState([]);
@@ -10,7 +10,8 @@ export default function SpeechInput({socket, connected, busy, ask, draft, setDra
     const [held, setHeld] = useState(null);
     const [original,setOriginal]=useState(null);
     const lastSent=useRef(0);
-    const liveAvailable = Boolean((window.SpeechRecognition || window.webkitSpeechRecognition) && supportsTabCaptions(navigator.userAgent));
+    const desktop = Boolean(window.copilotDesktop);
+    const liveAvailable = !desktop && Boolean((window.SpeechRecognition || window.webkitSpeechRecognition) && supportsTabCaptions(navigator.userAgent));
     const [clips,setClips]=useState(!liveAvailable);
     const [mode, setMode] = useState('');
     useEffect(()=>{
@@ -89,7 +90,7 @@ export default function SpeechInput({socket, connected, busy, ask, draft, setDra
         try {
             const caption = raw => setPartial(correctSpeech(raw,latest.current.vocabulary,latest.current.glossary));
             if (kind === 'mic') {
-                c.closeMic = microphone(language, caption, commit, fail);
+                c.closeMic = dictateAudio(socket, language, caption, commit, fail);
             } else if (!clips) {
                 c.closeMic=await liveTab(language,caption,commit,fail,c.signal);
             } else await tabAudio(socket, setPartial, commit, fail, c.signal);
@@ -132,16 +133,16 @@ export default function SpeechInput({socket, connected, busy, ask, draft, setDra
             <label className="row small"><input type="checkbox" checked={auto} onChange={e=>{filter.current={};setAuto(e.target.checked);}}/> Auto-answer</label>
         </div>
         <div className="row wrap">
-            <button className={'pill '+(mode==='mic'?'record':'')} onClick={()=>listen('mic')} disabled={mode==='tab'||replyListening}>
+            <button className={'pill '+(mode==='mic'?'record':'')} onClick={()=>listen('mic')} disabled={mode==='tab'||replyListening||(desktop&&!connected)}>
                 {mode==='mic'?<Square/>:<Mic/>}{mode==='mic'?'Stop mic':'Microphone'}
             </button>
             <button className={'pill '+(mode==='tab'?'record':'')} onClick={()=>listen('tab')} disabled={!connected || mode==='mic' || (replyListening && mode!=='tab')}>
-                {mode==='tab'?<Square/>:<AudioLines/>}{mode==='tab'?'Stop sharing':'Tab audio'}
+                {mode==='tab'?<Square/>:<AudioLines/>}{mode==='tab'?'Stop sharing':desktop?'System audio':'Tab audio'}
             </button>
         </div>
         {liveAvailable && <label className="row small"><input type="checkbox" checked={clips} disabled={Boolean(mode)} onChange={e=>setClips(e.target.checked)}/> Use Gemini audio clips for tab sharing</label>}
-        <p className="fine">Use with permission. {clips ? 'Your browser handles the mic. Tab audio goes to Gemini in short clips.' : 'Live captions use your browser’s speech service.'} Choose a tab and enable audio sharing.</p>
-        {auto && <p className="fine">Auto-answer listens for questions and skips small talk. Use tab audio for the interviewer. A shared microphone can pick up both voices.</p>}
+        {desktop ? <p className="fine">Use with permission. Gemini transcribes short clips after you pause. System audio includes all apps. Minimize to stop.</p> : <p className="fine">Use with permission. {clips ? 'Your browser handles the mic. Tab audio goes to Gemini in short clips.' : 'Live captions use your browser’s speech service.'} Choose a tab and enable audio sharing.</p>}
+        {auto && <p className="fine">Auto-answer listens for questions and skips small talk. Use {desktop?'system':'tab'} audio for the interviewer. A shared microphone can pick up both voices.</p>}
         {held && <div className="caption-review">
             <div className="row spread wrap"><span className="eyebrow">{held.reason}</span>
                 <button className="link" onClick={()=>{filter.current.fragment=null;setHeld(null);}}>Dismiss</button>
@@ -157,7 +158,7 @@ export default function SpeechInput({socket, connected, busy, ask, draft, setDra
             <p className="small">{queued[0]}</p>
         </div>}
         {mode && <div className="listening" role="status">
-            <div className="eyebrow mb-1">{mode==='mic'?'Question mic':clips?'Tab audio · clips':'Tab audio · live'}</div>
+            <div className="eyebrow mb-1">{mode==='mic'?'Question mic':desktop?'System audio':clips?'Tab audio · clips':'Tab audio · live'}</div>
             {partial || (mode==='mic'?'Listening for a question…':'Waiting for shared audio…')}</div>}
         <div>
             <div className="row spread wrap">

@@ -1,0 +1,46 @@
+{
+  "name": "interview-copilot-desktop",
+  "private": true,
+  "version": "1.0.0",
+  "main": "main.cjs",
+  "author": "Lavish911",
+  "description": "Interview Copilot for Windows",
+  "scripts": {
+    "build:ui": "node build-ui.cjs",
+    "dist": "npm run build:ui && electron-builder --win --x64 --publish never",
+    "start": "npm run build:ui && electron ."
+  },
+  "devDependencies": {
+    "electron": "45.7.0",
+    "electron-builder": "26.18.0",
+    "@resvg/resvg-js": "2.6.2"
+  },
+  "build": {
+    "appId": "com.lavish911.interviewcopilot",
+    "productName": "Interview Copilot",
+    "asar": true,
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "ui/**/*"
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": false,
+      "allowToChangeInstallationDirectory": true,
+      "runAfterFinish": false,
+      "artifactName": "Interview-Copilot-Setup.exe"
+    },
+    "portable": {
+      "artifactName": "Interview-Copilot-Portable.exe"
+    }
+  }
+}
